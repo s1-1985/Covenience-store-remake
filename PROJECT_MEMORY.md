@@ -2247,6 +2247,19 @@ matches the project exactly; 123/143 visit rows match the program exactly (平�
   takings x 8; the fire burns every fixture but the register and break room.
 - Shoplifting (msg 207) and wage demands (msg 235) have no code reference found in the executable; not built.
 
+**Tasks #136-#137 (2026-12-19, decisions 0206-0207): the rival company and shoplifting.**
+- #136: the rival company keeps books like the player (0x8002A8E0; DAT/TOWN0001.BIN gives it 1億円 and its two
+  first stores' staff and hours): six losing months in a row close a store (the 本店 last, or in January when the
+  player has 9 stores), land and fixtures return to the company; 1 in 4 months a new store it can pay for opens
+  (1-3 unhired staff, random hours, size by the most stores the town has had). REMAKE_BALANCED_DEFAULT: a rival
+  day sells its allocated customers' goods (extras by 集中力) at list price, less restock cost, wages and upkeep;
+  any free 2x2 site; no permits. Task #106's pressure shape stays only for configs without the program tables.
+- #137: correction of #135 -- shoplifting is in the program (0x800340FC: a customer who cannot pay, at a shelf or
+  wagon, with 100 - マナー above 警備, takes it and walks out; on the 1st a shoplifted store loses 1 評価, msg 207).
+  Wage demands (msg 235) still have no code reference found.
+- Found, not built: the town file holds the whole 60x50 beginner map (the project's map is the guide screenshot's
+  41x35 part), the rival company's adverts and donations (0x800275F8), and the rivals' 評価/人気 changes.
+
 The next large milestone is **turning the single scripted vertical slice into reusable gameplay**:
 
 - connect actor rosters and explicit product plans to evidence-backed observation replay;

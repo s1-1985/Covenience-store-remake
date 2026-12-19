@@ -3946,6 +3946,42 @@ func _check_program_demand() -> bool:
     if not incident.inventory.product_order.is_empty():
         _fail("the burned shelves' goods are gone")
         return false
+    # Task #137: shoplifting (CONFIRMED_BINARY, 0x800340FC).
+    var thief_store = _real_game_simulation()
+    thief_store.minute_of_day = 10 * 60
+    for wait in 600:
+        if not thief_store.customers.active_customers().is_empty():
+            break
+        thief_store.tick()
+    var thief = thief_store.customers.active_customers()[0]
+    var shelf_product := ""
+    for product_id in thief_store.inventory.product_order:
+        var held = thief_store.inventory.get_product(product_id)
+        var fixture_catalog := str(thief_store.layout.fixtures_by_id.get(held.fixture_id, {}).get("catalog_id", ""))
+        if held.stock_units >= 5 and not fixture_catalog.contains("vending"):
+            shelf_product = product_id
+            break
+    var rough_row: Dictionary = thief.visit.duplicate()
+    rough_row["manners"] = 100
+    thief.visit = rough_row
+    thief.budget_left = 0
+    if thief_store._try_shoplift(thief, shelf_product):
+        _fail("a customer of マナー 100 never shoplifts")
+        return false
+    rough_row["manners"] = 0
+    thief.visit = rough_row
+    var stock_before: int = thief_store.inventory.get_product(shelf_product).stock_units
+    if int(thief_store._store_values()["security"]) >= 100 or not thief_store._try_shoplift(thief, shelf_product):
+        _fail("a customer who cannot pay, with 100 - マナー above 警備, takes the item: %s" % shelf_product)
+        return false
+    if thief.phase != "leaving" or thief_store._shoplifted_yen <= 0 or thief_store.inventory.get_product(shelf_product).stock_units != stock_before - thief.group_size:
+        _fail("the shoplifter walks out with the item and the store counts its price")
+        return false
+    var rating_before: int = thief_store.internal_rating_value
+    thief_store._report_shoplifting_month()
+    if thief_store.internal_rating_value != maxi(StoreRatingScript.RATING_FLOOR, rating_before - 1) or thief_store._shoplifted_yen != 0 or thief_store.event_log.count_type("shoplifting_month") != 1:
+        _fail("on the 1st a store that was shoplifted loses 1 評価 and hears how much")
+        return false
     var prototype = VerticalSliceSimulationScript.new(fresh)
     if prototype._program_demand != null:
         _fail("the prototype scenarios keep their plain arrival rate")
@@ -4106,10 +4142,11 @@ func _check_store_types() -> bool:
     return true
 
 
-# Task #106: a rival that the player's stores keep undercutting loses
-# month after month, withdraws after six, and opens again elsewhere; the
-# 本店 holds on while the rival still has a branch. Pressures and sites are
-# the ones tools/guide_store_site.py gives (the contract test runs that side).
+# Task #106: the old REMAKE pressure shape (kept for configs without the
+# program's tables, checked here directly). Task #136: in the real game the
+# rival company keeps books as the PS program does (CONFIRMED_BINARY,
+# 0x8002A8E0): six losing months in a row close a store, the 本店 last, and
+# 1 in 4 months it may open a new store it can pay for.
 func _check_rival_withdrawal() -> bool:
     var fresh: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CONFIG_PATH))
     if "REMAKE_BALANCED_DEFAULT" not in str(fresh["guide_town_map"]["rival_ai"]["evidence_note"]):
@@ -4123,61 +4160,103 @@ func _check_rival_withdrawal() -> bool:
     if absf(pressure - 15.0 / 17.0) > 1e-6:
         _fail("rival pressure at 20%% off must be 15/17: %f" % pressure)
         return false
-    # List prices: the 2号店 does fine.
-    for month in 7:
-        simulation._step_rivals_at_month_end()
-    if simulation.rival_at(Vector2i(27, 9)) != "rival-02" or simulation.rival_deficit_months("rival-02") != 0:
-        _fail("a rival nobody undercuts keeps trading")
+    var company: Dictionary = fresh["ps1_program_tables"]["rival_company"]
+    if simulation.rival_cash_yen() != int(company["start_cash_yen"]) or simulation.rival_cash_yen() != 100_000_000:
+        _fail("the rival company starts with the town's 1億円 (DAT/TOWN0001.BIN)")
         return false
-    # 5% off is not enough (the long-play records), 20% off is.
-    simulation.try_set_price_policy(-5)
-    simulation._step_rivals_at_month_end()
-    if simulation.rival_deficit_months("rival-02") != 0:
-        _fail("5%% off next door must not put the 2号店 in the red")
+    var hq: Dictionary = simulation._rival_stores[simulation._rival_index("rival-hq")]
+    if int(hq["store_no"]) != 1 or (hq["staff"] as Array).size() != 3 or str(hq["hours_id"]) != "7_23":
+        _fail("the 本店 is the program's store 1 with its three staff and AM7:00~PM11:00")
         return false
-    simulation.try_set_price_policy(-20)
+    # A day's books: the allocated customers' margin less wages and upkeep.
+    if "REMAKE_BALANCED_DEFAULT: this project does not run the rival stores' floors" not in str(fresh["ps1_program_tables"]["evidence_note"]):
+        _fail("the rival books' shape must stay tagged REMAKE_BALANCED_DEFAULT")
+        return false
+    var costs: int = simulation.rival_day_costs_yen(hq)
+    if costs != (int(company["layout_upkeep_yen_per_hour"]) * 16) + _rival_wages_16h(simulation, hq):
+        _fail("a rival day costs its staff's wages and its fixtures' upkeep for 16 hours: %d" % costs)
+        return false
+    var branch: Dictionary = simulation._rival_stores[simulation._rival_index("rival-02")]
+    branch["day_margin_yen"] = costs + 5000
+    hq["day_margin_yen"] = 0
+    var cash_before: int = simulation.rival_cash_yen()
+    simulation._close_rival_day()
+    if int(branch["month_profit_yen"]) <= 0 or int(hq["month_profit_yen"]) >= 0 or simulation.rival_cash_yen() >= cash_before:
+        _fail("each rival store's day goes into its month and the company's money")
+        return false
+    # Five losing months do not close it, the sixth does; a profitable
+    # month starts the count again.
+    simulation._rival_rng.seed = 1
     for month in 5:
-        simulation._step_rivals_at_month_end()
+        branch["month_profit_yen"] = -1
+        hq["month_profit_yen"] = 0
+        simulation._step_rival_company_month()
     if simulation.rival_deficit_months("rival-02") != 5 or simulation.rival_at(Vector2i(27, 9)) != "rival-02":
         _fail("five losing months do not make a rival withdraw yet")
         return false
-    if simulation.rival_deficit_months("rival-hq") != 0:
-        _fail("the far-away 本店 does not feel the price cut")
+    branch["month_profit_yen"] = 0
+    simulation._step_rival_company_month()
+    if simulation.rival_deficit_months("rival-02") != 0:
+        _fail("a month in profit starts the losing months again")
         return false
-    simulation._step_rivals_at_month_end()
-    if simulation.rival_at(Vector2i(27, 9)) != "" or simulation.event_log.count_type("rival_withdrew") != 1:
+    simulation._rival_stores = simulation._rival_stores.filter(func(rival): return str(rival["id"]) in ["rival-hq", "rival-02"])
+    var land_back: int = int(round(float(simulation.store_site.start_land_price_yen(Vector2i(27, 9))) * simulation.land_price_growth_factor()))
+    var closer = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
+    closer.try_buy_store_site(Vector2i(32, 9), "small_top")
+    var closer_cash: int = closer.rival_cash_yen()
+    closer._close_rival_store("rival-02")
+    if closer.rival_cash_yen() != closer_cash + land_back + int(company["layout_fixture_price_yen"]):
+        _fail("a closing store's land and fixtures come back to the company")
+        return false
+    for month in 6:
+        branch["month_profit_yen"] = -1
+        hq["month_profit_yen"] = -1
+        simulation._step_rival_company_month()
+    if simulation.rival_at(Vector2i(27, 9)) != "" or simulation.event_log.count_type("rival_withdrew") < 1:
         _fail("after six losing months in a row the 2号店 withdraws")
         return false
-    # It opens again at the next month end, somewhere else; a save in
-    # between keeps it waiting.
-    var reloaded = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
-    if not reloaded.load_state(simulation.save_state()) or reloaded._rivals_to_reopen.size() != 1 or reloaded.rival_at(Vector2i(27, 9)) != "":
-        _fail("a save must keep the withdrawn branch waiting to reopen")
-        return false
-    reloaded._step_rivals_at_month_end()
-    if reloaded.rival_at(Vector2i(13, 9)) != "rival-02" or reloaded.event_log.count_type("rival_opened") != 1:
-        _fail("the withdrawn branch must reopen on the best other site (13, 9): %s" % [reloaded._rival_stores])
-        return false
-    if reloaded.rival_deficit_months("rival-02") != 0:
-        _fail("a store that just opened has not lost a month yet")
-        return false
-    # The 本店 holds on while a branch is left, and does not come back.
-    var head = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
-    head.try_buy_store_site(Vector2i(8, 4), "small_top")
-    head.try_set_price_policy(-20)
-    for month in 6:
-        head._step_rivals_at_month_end()
-    if head.rival_at(Vector2i(8, 10)) != "rival-hq" or head.rival_deficit_months("rival-hq") != 6:
+    # The 本店 held on while it had the branch; alone it closes too.
+    if simulation._rival_index("rival-hq") < 0:
         _fail("the 本店 must hold on while the rival has a branch")
         return false
-    head.economy.cash_yen = 200_000_000
-    head.try_buy_out_rival("rival-02")
-    head._step_rivals_at_month_end()
-    head._step_rivals_at_month_end()
-    if head.rival_at(Vector2i(8, 10)) != "" or not head._rival_stores.is_empty() or not head._rivals_to_reopen.is_empty():
-        _fail("with no branch left the losing 本店 withdraws for good")
+    simulation._rival_stores = simulation._rival_stores.filter(func(rival): return str(rival["id"]) == "rival-hq")
+    hq["month_profit_yen"] = -1
+    simulation._step_rival_company_month()
+    if not simulation._rival_stores.is_empty() or simulation.rival_cash_yen() != 0 or simulation.event_log.count_type("rival_company_gone") != 1:
+        _fail("with no branch left the losing 本店 withdraws, and the company is gone")
+        return false
+    # A new store: on a free site, with 1-3 unhired staff, paid for.
+    var opener = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
+    opener.try_buy_store_site(Vector2i(13, 21), "small_top")
+    var opener_cash: int = opener.rival_cash_yen()
+    if not opener._open_rival_store():
+        _fail("the rival company can open a store it can pay for")
+        return false
+    var opened: Dictionary = opener._rival_stores[opener._rival_stores.size() - 1]
+    if str(opened["name"]) != "ライバル3号店" or (opened["staff"] as Array).is_empty() or (opened["staff"] as Array).size() > 3 or opener.rival_cash_yen() >= opener_cash:
+        _fail("the new store is ライバル3号店 with 1-3 staff, paid from the company's money: %s" % [opened])
+        return false
+    for candidate_id in opened["staff"]:
+        for other in opener._rival_stores:
+            if other != opened and (other["staff"] as Array).has(candidate_id):
+                _fail("a rival's new staff are not already employed")
+                return false
+    opener._rival_cash_yen = 0
+    if opener._open_rival_store():
+        _fail("no new store the company cannot pay for")
+        return false
+    var reloaded = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
+    if not reloaded.load_state(JSON.parse_string(JSON.stringify(opener.save_state()))) or reloaded._rival_index(str(opened["id"])) < 0 or reloaded.rival_display_name(str(opened["id"])) != "ライバル3号店" or reloaded.rival_cash_yen() != 0:
+        _fail("the rival company's stores and money survive a save and load")
         return false
     return true
+
+
+func _rival_wages_16h(simulation, rival: Dictionary) -> int:
+    var wages := 0
+    for candidate_id in rival["staff"]:
+        wages += int(simulation._candidate_figures(str(candidate_id))["salary_yen_per_day_24h"])
+    return wages * 960 / 1440
 
 
 # Task #107: a save keeps each staff member's grown skills and 体力 and the

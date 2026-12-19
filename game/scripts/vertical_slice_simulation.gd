@@ -233,6 +233,14 @@ var store_type_id := ""
 # value this client invents on its own. Static for this vertical slice's
 # lifetime: no rival AI/spawn loop exists to change it after _init().
 var _rival_stores: Array[Dictionary] = []
+# Task #136: the rival company's money, how many stores it has ever opened
+# (the next one's number) and the most stores the town has had (the
+# program's 0x800CD9FC, 0x800CD9E2, 0x800CD994).
+var _rival_cash_yen := 0
+var _rival_stores_opened := 0
+var _most_town_stores := 0
+# Task #136: rival company rolls, apart from the customer rolls.
+var _rival_rng := RandomNumberGenerator.new()
 # Task #101: rival branches the player bought out, now the player's own
 # stores ({"id", "position"}), and rivals already investigated.
 var owned_branches: Array[Dictionary] = []
@@ -277,7 +285,7 @@ const STORE_FIELDS := [
     "_sample_layout_catalog", "store_name", "_store_sales_yen",
     "_store_sales_at_month_start", "_store_sales_at_day_start", "stored_fixtures",
     "_program_counts", "_parking_used", "outdoor_fixtures", "_notice_counts", "_sold_counts",
-    "_store_visitor_heads", "_store_sales_last_month",
+    "_store_visitor_heads", "_store_sales_last_month", "_shoplifted_yen",
 ]
 # The config keys a store has its own copy of; the rest (catalogs, town,
 # weather...) is shared.
@@ -316,6 +324,8 @@ var _sold_counts: Dictionary = {}
 # month's sales (+0xD5C), for the robbery and fire checks.
 var _store_visitor_heads := 0
 var _store_sales_last_month := 0
+# Task #137: what was shoplifted this month (the program's +0x118C).
+var _shoplifted_yen := 0
 # Customers who have finished a visit at any of the player's stores, ever
 # (the chain visitor milestone's count; kept, unlike the customer rosters,
 # across a save and load).
@@ -580,6 +590,7 @@ func _drop_branches() -> void:
     _store_sales_at_day_start = 0
     _store_visitor_heads = 0
     _store_sales_last_month = 0
+    _shoplifted_yen = 0
     _notice_counts = {"angry": 0, "sold_out": 0, "cars": 0, "dirty": 0}
     _sold_counts = {}
     _chain_visitors_total = 0
@@ -723,6 +734,7 @@ func _add_store(type_id: String, origin: Vector2i, name: String) -> int:
     _store_sales_at_day_start = 0
     _store_visitor_heads = 0
     _store_sales_last_month = 0
+    _shoplifted_yen = 0
     _catchment_weights = {}
     stored_fixtures = []
     _program_counts = {}
@@ -1093,6 +1105,43 @@ func _run_fire() -> void:
     _record_event("fire", {"store_index": active_store, "damage_yen": damage, "burned": burned})
 
 
+# --- Task #137: shoplifting (CONFIRMED_BINARY, 0x800340FC). At a shelf or
+# wagon (not a vending machine or copier) whose item costs more than the
+# customer has left, a customer with 100 - マナー above the store's 警備
+# takes it (one each for a group) without paying and walks out; the store
+# counts the item's price. On the 1st of the month a store with any
+# shoplifting loses 1 評価 and the player hears how much (msg 207). That
+# the walk-out also leaves with what was already in the basket is read from
+# the program sending the customer to its leaving state (an inference). ---
+func _try_shoplift(customer, product_id: String) -> bool:
+    if _program_demand == null or customer.visit.is_empty() or not inventory.products.has(product_id):
+        return false
+    var product = inventory.get_product(product_id)
+    var catalog_id := str(layout.fixtures_by_id.get(product.fixture_id, {}).get("catalog_id", ""))
+    if catalog_id.contains("vending") or catalog_id.contains("copy"):
+        return false
+    if 100 - int(customer.visit.get("manners", 100)) <= int(_store_values()["security"]):
+        return false
+    var price := _apply_price_policy(product.sale_price_yen)
+    if inventory.try_take(product_id, customer.group_size).is_empty():
+        return false
+    _shoplifted_yen += price * customer.group_size
+    _record_event("shoplifted", {"customer_id": customer.customer_id, "product_id": product_id, "yen": price * customer.group_size})
+    customer.basket.clear()
+    customer.phase = "leaving"
+    customer.route = layout.find_path(customer.position, layout.exit)
+    return true
+
+
+func _report_shoplifting_month() -> void:
+    if _shoplifted_yen <= 0:
+        return
+    internal_rating_value = clampi(internal_rating_value - 1, StoreRatingScript.RATING_FLOOR, StoreRatingScript.RATING_CAP)
+    star_rating = _store_rating.star_rank_for_internal_value(internal_rating_value)
+    _record_event("shoplifting_month", {"store_index": active_store, "yen": _shoplifted_yen})
+    _shoplifted_yen = 0
+
+
 func _stocked_categories() -> Array[String]:
     var categories: Array[String] = []
     for product_id in inventory.product_order:
@@ -1177,6 +1226,9 @@ func _allocate_program_day() -> void:
     var counts: Array = _program_demand.allocate_day(
         squares, stores, _program_weather_value, _program_holiday, month_count, _demand_rng
     )
+    # Task #136: what each rival store's customers bring it today.
+    for index in _rival_stores.size():
+        _rival_stores[index]["day_margin_yen"] = _rival_day_margin_yen(counts[own + index])
     var next := [0]
     _for_each_store(func():
         _program_counts = counts[next[0]]
@@ -1230,6 +1282,9 @@ func _program_rival_profile(rival: Dictionary) -> Dictionary:
     for entry in _business_hours:
         if str(entry["label"]) == hours_label:
             preset = entry
+    # Task #136: a rival store's own hours (the program's +0xC78).
+    if not str(rival.get("hours_id", "")).is_empty():
+        preset = _business_hours_preset(str(rival["hours_id"]))
     for hour in 24:
         open_hours.append(preset.is_empty() or _preset_open_at(preset, hour * 60))
     var permits: Array = rival.get("permits_held", [])
@@ -1705,6 +1760,11 @@ func _load_rivals() -> void:
     _rivals_to_reopen.clear()
     for rival_entry in config["town"].get("rival_stores", []):
         _rival_stores.append(_rival_store(str(rival_entry["id"]), _vec2i_from_array(rival_entry["position"]), 0))
+    var company := _rival_company()
+    _rival_cash_yen = int(company.get("start_cash_yen", 0))
+    _rival_stores_opened = _rival_stores.size()
+    _most_town_stores = _rival_stores.size() + 1
+    _rival_rng.seed = int(config["demand"]["rng_seed"]) + 136
 
 
 func _rival_store(rival_id: String, position: Vector2i, deficit_months: int) -> Dictionary:
@@ -1712,12 +1772,30 @@ func _rival_store(rival_id: String, position: Vector2i, deficit_months: int) -> 
     for rival_entry in config["town"].get("rival_stores", []):
         if str(rival_entry["id"]) == rival_id:
             rival_permits_held.assign(rival_entry.get("permits_held", []))
-    return {
+    var rival := {
         "id": rival_id,
         "position": position,
         "permits_held": rival_permits_held,
         "deficit_months": deficit_months,
+        "month_profit_yen": 0,
+        "day_margin_yen": 0,
+        "staff": [],
+        "hours_id": "",
+        "store_no": 0,
+        "name": "",
+        "sprite": "",
     }
+    # Task #136: the program's first rival stores (their staff and hours)
+    # stand for the guide map's rivals in order: 本店 = store 1.
+    var starts: Array = _rival_company().get("start_stores", [])
+    var guide_rivals: Array = config["town"].get("rival_stores", [])
+    for order in guide_rivals.size():
+        if str(guide_rivals[order]["id"]) == rival_id and order < starts.size():
+            var start: Dictionary = starts[order]
+            rival["staff"] = (start["staff"] as Array).duplicate()
+            rival["hours_id"] = str(start["hours"])
+            rival["store_no"] = int(start["store_no"])
+    return rival
 
 
 # Task #111: 販促 → 誘致 (evidence in guide_town_map.inducement.evidence_note).
@@ -1972,6 +2050,9 @@ func _step_rivals_at_month_end() -> void:
     var ai := _rival_ai()
     if ai.is_empty() or store_site == null or not has_store_site():
         return
+    if not _rival_company().is_empty():
+        _step_rival_company_month()
+        return
     var changed := false
     var reopening: Array[Dictionary] = _rivals_to_reopen.duplicate()
     _rivals_to_reopen.clear()
@@ -2025,6 +2106,198 @@ func _step_rivals_at_month_end() -> void:
         _record_event("rival_withdrew", {"rival_id": rival_id, "deficit_months": months})
     if changed:
         _for_each_store(_refresh_store_catchment)
+
+
+# --- Task #136: the rival company (CONFIRMED_BINARY, 0x8002A8E0;
+# ps1_program_tables.rival_company). Its stores keep books like the
+# player's: on the 1st at 0:00 a store whose last month lost money counts
+# a losing month (a month in profit starts again from 0); after 6 in a row
+# it closes and its land and fixtures come back to the company. The 本店
+# closes only once it is the company's last store -- or in January when the
+# player has 9 stores. Then, while the company has a store, 1 in 4: a new
+# store on a random free site with 1-3 unhired staff and random hours, if
+# the company can pay for it. REMAKE_BALANCED_DEFAULT: this project does not
+# run the rival floors, so a rival day sells each allocated customer one of
+# its row's goods at the list price, less its restock cost, the staff's
+# wages and the fixtures' upkeep for the hours open; a new store takes a
+# 2x2 site like the others, any free one (the program also needs a
+# developed square), pays no permits, and its size is only recorded. ---
+func _rival_company() -> Dictionary:
+    if _program_demand == null:
+        return {}
+    return _program_demand.tables.get("rival_company", {})
+
+
+# Each allocated customer buys the row's goods at the list price, and each
+# of its extras as often as the program's 集中力 rule keeps it (out of 100,
+# above 集中力; 0x800342AC).
+func _rival_day_margin_yen(store_counts: Dictionary) -> int:
+    var margin := 0
+    for row_index in store_counts:
+        var row: Dictionary = _program_demand.rows[int(row_index)]
+        var per_head := _product_margin_yen(str(row["primary"])) * 100
+        for extra in row["extras"]:
+            per_head += _product_margin_yen(str(extra)) * (100 - int(row["focus"]))
+        margin += int(store_counts[row_index]) * per_head / 100
+    return margin
+
+
+func _product_margin_yen(catalog_id: String) -> int:
+    var entry: Dictionary = _product_catalog_entry(catalog_id)
+    return int(entry.get("sale_price_yen", 0)) - int(entry.get("restock_unit_cost_yen", 0))
+
+
+func _product_catalog_entry(catalog_id: String) -> Dictionary:
+    for entry in config["product_catalog"]:
+        if str(entry["catalog_id"]) == catalog_id:
+            return entry
+    return {}
+
+
+# A rival store's day of wages and fixture upkeep for its hours.
+func rival_day_costs_yen(rival: Dictionary) -> int:
+    var company := _rival_company()
+    var minutes := open_minutes(_business_hours_preset(str(rival.get("hours_id", "7_23"))))
+    var wages := 0
+    for candidate_id in rival.get("staff", []):
+        wages += int(_candidate_figures(str(candidate_id)).get("salary_yen_per_day_24h", 0))
+    return (wages * minutes) / (24 * 60) + int(company.get("layout_upkeep_yen_per_hour", 0)) * minutes / 60
+
+
+func _close_rival_day() -> void:
+    # Like the month-end step, the rival books start with the player's store.
+    if _rival_company().is_empty() or store_site == null or not has_store_site():
+        return
+    for rival in _rival_stores:
+        var profit := int(rival.get("day_margin_yen", 0)) - rival_day_costs_yen(rival)
+        rival["month_profit_yen"] = int(rival.get("month_profit_yen", 0)) + profit
+        _rival_cash_yen += profit
+
+
+func rival_cash_yen() -> int:
+    return _rival_cash_yen
+
+
+func rival_display_name(rival_id: String) -> String:
+    var index := _rival_index(rival_id)
+    if index >= 0 and not str(_rival_stores[index].get("name", "")).is_empty():
+        return str(_rival_stores[index]["name"])
+    return str(_rival_guide_entry(rival_id).get("name", "ライバル店"))
+
+
+func _step_rival_company_month() -> void:
+    var company := _rival_company()
+    _most_town_stores = maxi(_most_town_stores, town_store_count())
+    var changed := false
+    for rival in _rival_stores.duplicate():
+        var rival_id := str(rival["id"])
+        var head := int(rival.get("store_no", 0)) == 1
+        if int(rival["month_profit_yen"]) < 0:
+            rival["deficit_months"] = int(rival["deficit_months"]) + 1
+        else:
+            rival["deficit_months"] = 0
+        rival["month_profit_yen"] = 0
+        var forced: bool = head and player_store_count == int(company["head_closes_with_player_stores"]) and month_count % 12 + 1 == int(company["head_closes_in_month"])
+        if not forced:
+            if int(rival["deficit_months"]) < int(company["loss_months_to_withdraw"]):
+                continue
+            if head and _rival_stores.size() >= 2:
+                continue
+        _close_rival_store(rival_id)
+        changed = true
+    if _rival_stores.is_empty():
+        if changed:
+            _rival_cash_yen = 0
+            _record_event("rival_company_gone", {})
+            _for_each_store(_refresh_store_catchment)
+        return
+    if _rival_rng.randi_range(0, int(company["open_chance_one_in"]) - 1) == 0:
+        changed = _open_rival_store() or changed
+    if changed:
+        _for_each_store(_refresh_store_catchment)
+
+
+func _close_rival_store(rival_id: String) -> void:
+    var index := _rival_index(rival_id)
+    var rival: Dictionary = _rival_stores[index]
+    var position: Vector2i = rival["position"]
+    var name := rival_display_name(rival_id)
+    _rival_cash_yen += int(round(float(store_site.start_land_price_yen(position)) * land_price_growth_factor()))
+    _rival_cash_yen += int(_rival_company()["layout_fixture_price_yen"])
+    _rival_stores.remove_at(index)
+    _investigated_rivals.erase(rival_id)
+    _record_event("rival_withdrew", {"rival_id": rival_id, "name": name, "deficit_months": int(rival["deficit_months"])})
+
+
+func _open_rival_store() -> bool:
+    var company := _rival_company()
+    if town_is_full():
+        return false
+    var site := _random_free_site()
+    if site == NO_STORE_SITE:
+        return false
+    var quote: Dictionary = store_site_quote(site)
+    var cost: int = int(quote.get("total_yen", 0)) + store_type_price_yen(store_type_id) + int(company["layout_fixture_price_yen"])
+    if not bool(quote.get("buildable", false)) or cost > _rival_cash_yen:
+        return false
+    _rival_cash_yen -= cost
+    _rival_stores_opened += 1
+    var rival_id := "rival-%d" % _rival_stores_opened
+    var rival := _rival_store(rival_id, site, 0)
+    rival["store_no"] = _rival_stores_opened
+    rival["name"] = "ライバル%d号店" % _rival_stores_opened
+    rival["sprite"] = "map_red_02"
+    var choices: Array = company["hours_choices"]
+    rival["hours_id"] = str(choices[_rival_rng.randi_range(0, choices.size() - 1)])
+    var size_pick := 6
+    for band in company["size_choices_by_most_stores"]:
+        if _most_town_stores < int(band[0]):
+            size_pick = int(band[1])
+            break
+    rival["size_index"] = _rival_rng.randi_range(0, size_pick - 1)
+    rival["staff"] = _hire_rival_staff(_rival_rng.randi_range(int(company["staff_count"][0]), int(company["staff_count"][1])))
+    _rival_stores.append(rival)
+    _record_event("rival_opened", {"rival_id": rival_id, "name": rival["name"], "position": [site.x, site.y]})
+    return true
+
+
+# The program walks the town from a random square for a free site.
+func _random_free_site() -> Vector2i:
+    var others: Array = _rival_positions() + _player_store_origins()
+    var width: int = store_site.width
+    var height: int = store_site.height
+    var start := _rival_rng.randi_range(0, width * height - 1)
+    for step in width * height:
+        var cell := (start + step) % (width * height)
+        var origin := Vector2i(cell % width, cell / width)
+        if not store_site.buildings_on(origin, _bought_buildings).is_empty():
+            continue
+        if bool(store_site.quote(origin, 1.0, others, _bought_buildings).get("buildable", false)):
+            return origin
+    return NO_STORE_SITE
+
+
+# Staff nobody employs, from a random point in the candidate list.
+func _hire_rival_staff(count: int) -> Array:
+    var taken: Dictionary = {}
+    _for_each_store(func():
+        for member in staff.all_staff():
+            taken[str(member.candidate_id)] = true
+    )
+    for rival in _rival_stores:
+        for candidate_id in rival.get("staff", []):
+            taken[str(candidate_id)] = true
+    var order: Array = _staff_candidate_catalog.keys()
+    var hired: Array = []
+    var start := _rival_rng.randi_range(0, order.size() - 1)
+    for step in order.size():
+        if hired.size() >= count:
+            break
+        var candidate_id := str(order[(start + step) % order.size()])
+        if not taken.has(candidate_id):
+            hired.append(candidate_id)
+            taken[candidate_id] = true
+    return hired
 
 
 # Task #101: investigating and buying out a rival (evidence in
@@ -3331,6 +3604,8 @@ func _advance_customer(customer) -> void:
                 var product_id: String = customer.current_product_id()
                 var skip_reason := _reason_to_skip(customer, product_id)
                 var line: Dictionary = {} if not skip_reason.is_empty() else inventory.try_take(product_id, customer.group_size)
+                if skip_reason == "budget" and _try_shoplift(customer, product_id):
+                    return
                 if not skip_reason.is_empty():
                     _record_event("product_skipped", {
                         "customer_id": customer.customer_id,
@@ -3843,7 +4118,16 @@ func save_state() -> Dictionary:
             "id": str(rival["id"]),
             "position": [rival["position"].x, rival["position"].y],
             "deficit_months": int(rival["deficit_months"]),
+            # Task #136: the rival company's books.
+            "month_profit_yen": int(rival.get("month_profit_yen", 0)),
+            "staff": (rival.get("staff", []) as Array).duplicate(),
+            "hours_id": str(rival.get("hours_id", "")),
+            "store_no": int(rival.get("store_no", 0)),
+            "name": str(rival.get("name", "")),
+            "sprite": str(rival.get("sprite", "")),
+            "size_index": int(rival.get("size_index", 0)),
         }),
+        "rival_company": {"cash_yen": _rival_cash_yen, "stores_opened": _rival_stores_opened, "most_town_stores": _most_town_stores},
         # Task #111 (schema 9): facilities built through 誘致, and the one
         # under construction.
         # Task #114 (schema 9): the town's population and its own buildings.
@@ -3927,6 +4211,7 @@ func _store_save_block() -> Dictionary:
             "day_start": _store_sales_at_day_start,
             "last_month": _store_sales_last_month,
             "visitor_heads": _store_visitor_heads,
+            "shoplifted": _shoplifted_yen,
         },
         "fixtures": layout.fixture_snapshot(),
         "inventory": inventory.snapshot(),
@@ -4003,9 +4288,20 @@ func load_state(data: Dictionary) -> bool:
             _rival_stores.remove_at(rival_index)
     _rival_stores.clear()
     for rival_data in data["rival_stores"]:
-        _rival_stores.append(_rival_store(
+        var loaded := _rival_store(
             str(rival_data["id"]), _vec2i_from_array(rival_data["position"]), int(rival_data["deficit_months"])
-        ))
+        )
+        for key in ["month_profit_yen", "staff", "hours_id", "store_no", "name", "sprite", "size_index"]:
+            if rival_data.has(key):
+                loaded[key] = rival_data[key]
+        loaded["month_profit_yen"] = int(loaded["month_profit_yen"])
+        loaded["store_no"] = int(loaded["store_no"])
+        _rival_stores.append(loaded)
+    var company_data: Dictionary = data.get("rival_company", {})
+    if not company_data.is_empty():
+        _rival_cash_yen = int(company_data["cash_yen"])
+        _rival_stores_opened = int(company_data["stores_opened"])
+        _most_town_stores = int(company_data["most_town_stores"])
     for waiting in data["rivals_to_reopen"]:
         _rivals_to_reopen.append({"id": str(waiting["id"]), "left": _vec2i_from_array(waiting["left"])})
     for rival_id in data["investigated_rival_ids"]:
@@ -4123,6 +4419,7 @@ func _restore_store_block(block: Dictionary, bought: Array) -> void:
     _store_sales_at_day_start = int(sales["day_start"])
     _store_sales_last_month = int(sales.get("last_month", 0))
     _store_visitor_heads = int(sales.get("visitor_heads", 0))
+    _shoplifted_yen = int(sales.get("shoplifted", 0))
     _refresh_interactions()
 
 
@@ -4325,6 +4622,7 @@ func _handle_day_boundary() -> void:
     day_count += 1
     _days_completed_this_month += 1
     _for_each_store(_close_store_day)
+    _close_rival_day()
     _step_inducement_day()
     if _days_completed_this_month >= REPRESENTATIVE_DAYS_PER_MONTH:
         _settle_month_end()
@@ -4511,6 +4809,7 @@ func _settle_month_end() -> void:
 func _close_store_month() -> void:
     var monthly_sales_yen: int = (_store_sales_yen - _store_sales_at_month_start) * MONTH_MULTIPLIER
     _evaluate_store_rating(monthly_sales_yen)
+    _report_shoplifting_month()
     last_survey = {"bought": survey_bought.duplicate(), "missing": survey_missing.duplicate(), "types": survey_types.duplicate()}
     survey_bought.clear()
     survey_missing.clear()

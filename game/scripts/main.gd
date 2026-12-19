@@ -1702,7 +1702,7 @@ func _refresh_rival_panel() -> void:
     if not rival_panel.visible:
         return
     var entry: Dictionary = simulation._rival_guide_entry(_rival_id)
-    var text := str(entry.get("name", _rival_id))
+    var text: String = simulation.rival_display_name(_rival_id)
     if simulation.rival_investigated(_rival_id):
         var data: Dictionary = entry.get("guide_data", {})
         text += "　" + tr("Hours %s, popularity %d, security %d, cleaning %d, service %d") % [

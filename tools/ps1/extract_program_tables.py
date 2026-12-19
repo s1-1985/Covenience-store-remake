@@ -151,6 +151,47 @@ def build_block(config):
             "cleaning_skill_growth_ceiling": v[14], "security_skill_growth_ceiling": v[15],
         }
 
+    # Task #136 (CONFIRMED_BINARY): the rival company. DAT/TOWN0001.BIN: the
+    # header's two money figures (player, rival); after the 35 staff
+    # records, ten 5080-byte store records (+4 owner bit 0x8000 and store
+    # number, +8..+0x14 the site, +0xC68 評価, +0xC6C 人気, +0xC70 size, +0xC78
+    # hours (msg 303+), +0xDD8 three staff numbers, +0x108 the fixture grid:
+    # a word with bit 31 set and kind (bits 12-21) under 53 is a fixture).
+    # The fixture table (0x80099F0C, 196 bytes a kind): +4 price, +8
+    # maintenance an hour (the guide's per-day figures / 24).
+    candidate_order = list(staff)
+    hours_ids = ["24h", "10_18", "7_23", "10_2", "12_4", "19_11"]
+    rival_stores = []
+    layout_kinds = []
+    store_base = 17 + 24000 + 54 * 35
+    for slot in range(10):
+        record = town[store_base + 5080 * slot:store_base + 5080 * (slot + 1)]
+        owner = struct.unpack("<H", record[4:6])[0]
+        if not record[0] or not owner & 0x8000:
+            continue
+        kinds = []
+        for offset in range(0x108, 0xC68, 4):
+            word = struct.unpack("<I", record[offset:offset + 4])[0]
+            if word & 0x80000000 and (word >> 12) & 0x3FF < 53:
+                kinds.append((word >> 12) & 0x3FF)
+        layout_kinds.append(sorted(kinds))
+        x0, y0, _x1, _y1 = struct.unpack("<4i", record[8:24])
+        rival_stores.append({
+            "store_no": owner & 0x7FFF, "program_site": [x0, y0],
+            "rating": struct.unpack("<i", record[0xC68:0xC6C])[0],
+            "popularity": struct.unpack("<i", record[0xC6C:0xC70])[0],
+            "size_index": struct.unpack("<i", record[0xC70:0xC74])[0],
+            "hours": hours_ids[struct.unpack("<i", record[0xC78:0xC7C])[0]],
+            "staff": [candidate_order[i] for i in struct.unpack("<3h", record[0xDD8:0xDDE]) if i >= 0],
+        })
+    assert all(kinds == layout_kinds[0] for kinds in layout_kinds), "the rival stores share one layout"
+    fixture_price = 0
+    fixture_upkeep_per_hour = 0
+    for kind in layout_kinds[0]:
+        fixture_price += struct.unpack("<i", at(0x80099F0C + 196 * kind + 4, 4))[0]
+        fixture_upkeep_per_hour += struct.unpack("<i", at(0x80099F0C + 196 * kind + 8, 4))[0]
+    player_cash, rival_cash = struct.unpack("<2i", town[1:9])
+
     block = {
         "evidence_note": (
             "Task #130, CONFIRMED_BINARY (PS program SLPS_007.82, docs/research/ps1-executable-formulas-"
@@ -190,7 +231,20 @@ def build_block(config):
             "and no 消防署 is within 7 squares (every fixture but the register and the break room burns with "
             "its goods, the customers leave, every staff member's 体力 drops to 0, 人気 becomes 5; the "
             "damage shown is today's takings x 8). REMAKE_BALANCED_DEFAULT: the fire leaves this project's "
-            "dirt at its cap (the program makes every empty floor tile dirty)."
+            "dirt at its cap (the program makes every empty floor tile dirty). Task #136, CONFIRMED_BINARY: the "
+            "rival company (0x8002A8E0, rival_company; its money and first two stores from DAT/TOWN0001.BIN): "
+            "on the 1st at 0:00 each rival store whose last month lost money adds a losing month (a month in "
+            "profit starts again from 0); after 6 in a row it closes and its land and fixtures come back to the "
+            "company -- the 本店 only once it is the company's last store, or in January when the player has 9 "
+            "stores. Then, while the company has a store, 1 in 4: a new store with 1-3 unhired staff, random "
+            "hours, a size by the most stores the town has had (under 3: small; under 6: up to medium), on a "
+            "random free site, if the company can pay for land, building, fixtures and goods. "
+            "REMAKE_BALANCED_DEFAULT: this project does not run the rival stores' floors, so a rival store's "
+            "day sells each of its allocated customers the row's goods, and each extra as often as the 集中力 "
+            "rule keeps it, at the list price, less their restock cost, its staff's wages and its fixtures' "
+            "upkeep for its hours; a new store "
+            "takes the same 2x2 site as the others, any free site (the program also needs a developed square), "
+            "and pays no permits (which goods the rival layout carries is not read)."
         ),
         "visit_rows": rows,
         "customer_mixes": mixes,
@@ -226,6 +280,14 @@ def build_block(config):
             "max_manners": 30, "blocked_within_squares": 7, "robbery_blocked_by": "交番",
             "fire_blocked_by": "消防署", "loss_day_multiple": 8, "popularity_after_fire": 5,
             "fire_spares": ["checkout", "break_room"],
+        },
+        "rival_company": {
+            "start_cash_yen": rival_cash, "player_start_cash_yen": player_cash, "start_stores": rival_stores,
+            "layout_fixture_kinds": layout_kinds[0], "layout_fixture_price_yen": fixture_price,
+            "layout_upkeep_yen_per_hour": fixture_upkeep_per_hour,
+            "loss_months_to_withdraw": 6, "open_chance_one_in": 4, "staff_count": [1, 3],
+            "hours_choices": hours_ids, "head_closes_with_player_stores": 9, "head_closes_in_month": 1,
+            "size_choices_by_most_stores": [[3, 2], [6, 4], [99, 6]],
         },
         "town_press": {
             "chance_one_in": 16384, "min_town_heads": 10000, "min_stores": 5, "prize_yen_per_store": 10_000_000,
