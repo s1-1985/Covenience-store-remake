@@ -909,9 +909,8 @@ func _step_manager_reports() -> void:
 # 人気のある / 清潔な / サービスの良い / 安い お店 (highest 人気, 清掃,
 # サービス, 100 - 値段%; the cheap one only when someone sells under the list
 # price). Ties are drawn at random. The magazine raises the winning store's
-# manager's 学歴 and one more figure by 2 (never past 100). A rival's 清掃 is
-# its guide figure; REMAKE_BALANCED_DEFAULT: a rival's 評価 stays at the
-# new-store figure, its monthly rating not being simulated. ---
+# manager's 学歴 and one more figure by 2 (never past 100). A rival store's
+# 評価, 人気 and 清掃 are its own (task #140, _evaluate_rival_rating). ---
 func _step_town_press() -> void:
     var rules: Dictionary = _program_demand.tables["town_press"]
     if _report_rng.randi_range(1, int(rules["chance_one_in"])) != 1 or program_town_heads < int(rules["min_town_heads"]):
@@ -967,10 +966,13 @@ func _press_rival_value(kind: String, rival: Dictionary) -> int:
     var profile := _program_rival_profile(rival)
     match kind:
         "contest":
-            return StoreRatingScript.NEW_STORE_RATING
+            # Task #140: the rival store's own 評価 (it was the new-store 10).
+            return int(rival.get("rating", StoreRatingScript.NEW_STORE_RATING))
         "popular":
             return int(profile["popularity"])
         "clean":
+            if not (rival.get("staff", []) as Array).is_empty():
+                return int(_rival_store_values(rival)["cleaning"])
             var guide_data: Dictionary = _rival_guide_entry(str(rival["id"])).get("guide_data", {})
             return int(guide_data.get("cleaning", _program_demand.tables["rival_store"]["cleaning"]))
         "service":
@@ -1236,6 +1238,7 @@ func _allocate_program_day() -> void:
     # Task #136: what each rival store's customers bring it today.
     for index in _rival_stores.size():
         _rival_stores[index]["day_margin_yen"] = _rival_day_margin_yen(counts[own + index])
+        _rival_stores[index]["day_sales_yen"] = _rival_day_margin_yen(counts[own + index], true)
     var next := [0]
     _for_each_store(func():
         _program_counts = counts[next[0]]
@@ -1304,7 +1307,8 @@ func _program_rival_profile(rival: Dictionary) -> Dictionary:
     var position: Vector2i = rival["position"]
     return {
         "site": Rect2i(position, store_site.footprint),
-        "popularity": int(guide_data.get("popularity", defaults["popularity"])),
+        # Task #140: the store's own 人気, which moves day by day.
+        "popularity": int(rival.get("popularity", guide_data.get("popularity", defaults["popularity"]))),
         "open_hours": open_hours,
         "parking": int(defaults["parking"]),
         "stock": stock,
@@ -1787,6 +1791,12 @@ func _rival_store(rival_id: String, position: Vector2i, deficit_months: int) -> 
         "deficit_months": deficit_months,
         "month_profit_yen": 0,
         "day_margin_yen": 0,
+        # Task #140: the program's 評価 (+0xC68) and 人気 (+0xC6C); a new
+        # store starts at 10 and 20 (0x8001B120/0x8001B12C).
+        "rating": StoreRatingScript.NEW_STORE_RATING,
+        "popularity": NEW_STORE_POPULARITY,
+        "day_sales_yen": 0,
+        "month_sales_yen": 0,
         "staff": [],
         "hours_id": "",
         "store_no": 0,
@@ -1803,6 +1813,9 @@ func _rival_store(rival_id: String, position: Vector2i, deficit_months: int) -> 
             rival["staff"] = (start["staff"] as Array).duplicate()
             rival["hours_id"] = str(start["hours"])
             rival["store_no"] = int(start["store_no"])
+            rival["size_index"] = int(start.get("size_index", 0))
+            rival["rating"] = int(start.get("rating", rival["rating"]))
+            rival["popularity"] = int(start.get("popularity", rival["popularity"]))
     return rival
 
 
@@ -1936,8 +1949,12 @@ func inducement_security_bonus() -> float:
 func _security_facility_bonus() -> int:
     if not has_store_site() or store_site == null:
         return 0
+    return _security_facility_bonus_at(store_site_origin)
+
+
+func _security_facility_bonus_at(origin: Vector2i) -> int:
     var reach: int = _store_value.SECURITY_REACH_SQUARES
-    var area := Rect2i(store_site_origin - Vector2i(reach, reach), store_site.footprint + Vector2i(reach * 2, reach * 2))
+    var area := Rect2i(origin - Vector2i(reach, reach), store_site.footprint + Vector2i(reach * 2, reach * 2))
     var total := 0
     var catalog: Dictionary = store_site.catalog
     for index in store_site.buildings.size():
@@ -2143,15 +2160,22 @@ func _rival_company() -> Dictionary:
 # Each allocated customer buys the row's goods at the list price, and each
 # of its extras as often as the program's 集中力 rule keeps it (out of 100,
 # above 集中力; 0x800342AC).
-func _rival_day_margin_yen(store_counts: Dictionary) -> int:
+# With takings, the same customers' goods at the list price (the day's sales).
+func _rival_day_margin_yen(store_counts: Dictionary, takings := false) -> int:
     var margin := 0
     for row_index in store_counts:
         var row: Dictionary = _program_demand.rows[int(row_index)]
-        var per_head := _product_margin_yen(str(row["primary"])) * 100
+        var per_head := _rival_item_yen(str(row["primary"]), takings) * 100
         for extra in row["extras"]:
-            per_head += _product_margin_yen(str(extra)) * (100 - int(row["focus"]))
+            per_head += _rival_item_yen(str(extra), takings) * (100 - int(row["focus"]))
         margin += int(store_counts[row_index]) * per_head / 100
     return margin
+
+
+func _rival_item_yen(catalog_id: String, takings: bool) -> int:
+    if takings:
+        return int(_product_catalog_entry(catalog_id).get("sale_price_yen", 0))
+    return _product_margin_yen(catalog_id)
 
 
 func _product_margin_yen(catalog_id: String) -> int:
@@ -2183,7 +2207,11 @@ func _close_rival_day() -> void:
     for rival in _rival_stores:
         var profit := int(rival.get("day_margin_yen", 0)) - rival_day_costs_yen(rival)
         rival["month_profit_yen"] = int(rival.get("month_profit_yen", 0)) + profit
+        rival["month_sales_yen"] = int(rival.get("month_sales_yen", 0)) + int(rival.get("day_sales_yen", 0))
         _rival_cash_yen += profit
+        # Task #140: every store's 人気 moves at 0:00 by its ★ (0x80028E10),
+        # the rival company's as well as the player's.
+        rival["popularity"] = _store_rating.next_day_popularity(int(rival["popularity"]), int(rival["rating"]))
 
 
 func rival_cash_yen() -> int:
@@ -2209,6 +2237,7 @@ func _step_rival_company_month() -> void:
         else:
             rival["deficit_months"] = 0
         rival["month_profit_yen"] = 0
+        _evaluate_rival_rating(rival)
         var forced: bool = head and player_store_count == int(company["head_closes_with_player_stores"]) and month_count % 12 + 1 == int(company["head_closes_in_month"])
         if not forced:
             if int(rival["deficit_months"]) < int(company["loss_months_to_withdraw"]):
@@ -2275,6 +2304,8 @@ func _step_donations_month() -> void:
         _record_event("donation", {"yen": gift})
     if _rival_cash_yen > int(rules["above_yen"]):
         _rival_cash_yen = int(rules["keep_yen"])
+        for rival in _rival_stores:
+            rival["rating"] = mini(StoreRatingScript.RATING_CAP, int(rival["rating"]) + int(rules["rating_gain"]))
 
 
 func _close_rival_store(rival_id: String) -> void:
@@ -2319,6 +2350,47 @@ func _open_rival_store() -> bool:
     _rival_stores.append(rival)
     _record_event("rival_opened", {"rival_id": rival_id, "name": rival["name"], "position": [site.x, site.y]})
     return true
+
+
+# Task #140: the monthly ★ check runs over every store in the program's
+# list (0x800281A0; the owner bit at +4 only decides whether the rank
+# message is shown), so a rival store is judged like the player's: its
+# staff's 警備/清掃 with the 交番/消防署 near its site, its サービス, its price
+# and its month's sales. Analogy: its サービス is the guide's figure for it
+# (the start stores' staff alone give 14-15 against the guide's 30-31, so the
+# guide's includes the store's fixtures; their 清掃 from the staff is the
+# guide's 30 exactly). REMAKE_BALANCED_DEFAULT: the month's sales are this
+# project's rival takings (the customers' goods at the list price), and the
+# price is the rival_store table's price_percent; the program reads its floor.
+func _rival_store_values(rival: Dictionary) -> Dictionary:
+    var service: Array = []
+    var security: Array = []
+    var cleaning: Array = []
+    for candidate_id in rival.get("staff", []):
+        var figures := _candidate_figures(str(candidate_id))
+        service.append(int(figures.get("service_skill", 0)))
+        security.append(int(figures.get("security_skill", 0)))
+        cleaning.append(int(figures.get("cleaning_skill", 0)))
+    var guide_service := float(_program_rival_profile(rival)["service"])
+    if service.is_empty():
+        return {"service": guide_service, "security": 0.0, "cleaning": 0.0}
+    var tier: String = RIVAL_SIZE_TIERS[clampi(int(rival.get("size_index", 0)), 0, RIVAL_SIZE_TIERS.size() - 1)]
+    return {
+        "service": guide_service,
+        "security": _store_value.compute_security_value(security, tier, _security_facility_bonus_at(rival["position"])),
+        "cleaning": _store_value.compute_cleaning_value(cleaning, tier),
+    }
+
+
+func _evaluate_rival_rating(rival: Dictionary) -> void:
+    var values := _rival_store_values(rival)
+    var price_percent := int(_program_demand.tables["rival_store"]["price_percent"])
+    var evaluation: Dictionary = _store_rating.evaluate_monthly_rating_change(
+        int(rival["rating"]), price_percent - 100,
+        values["service"], values["security"], values["cleaning"], int(rival.get("month_sales_yen", 0))
+    )
+    rival["rating"] = int(evaluation["next_internal_value"])
+    rival["month_sales_yen"] = 0
 
 
 # The program walks the town from a random square for a free site.
@@ -4186,6 +4258,10 @@ func save_state() -> Dictionary:
             "name": str(rival.get("name", "")),
             "sprite": str(rival.get("sprite", "")),
             "size_index": int(rival.get("size_index", 0)),
+            # Task #140: its 評価 and 人気, and the month's sales so far.
+            "rating": int(rival.get("rating", StoreRatingScript.NEW_STORE_RATING)),
+            "popularity": int(rival.get("popularity", NEW_STORE_POPULARITY)),
+            "month_sales_yen": int(rival.get("month_sales_yen", 0)),
         }),
         "rival_company": {"cash_yen": _rival_cash_yen, "stores_opened": _rival_stores_opened, "most_town_stores": _most_town_stores, "promotion_id": _rival_promotion_id},
         # Task #111 (schema 9): facilities built through 誘致, and the one
@@ -4351,9 +4427,11 @@ func load_state(data: Dictionary) -> bool:
         var loaded := _rival_store(
             str(rival_data["id"]), _vec2i_from_array(rival_data["position"]), int(rival_data["deficit_months"])
         )
-        for key in ["month_profit_yen", "staff", "hours_id", "store_no", "name", "sprite", "size_index"]:
+        for key in ["month_profit_yen", "staff", "hours_id", "store_no", "name", "sprite", "size_index", "rating", "popularity", "month_sales_yen"]:
             if rival_data.has(key):
                 loaded[key] = rival_data[key]
+        for key in ["size_index", "rating", "popularity", "month_sales_yen"]:
+            loaded[key] = int(loaded[key]) if loaded.has(key) else 0
         loaded["month_profit_yen"] = int(loaded["month_profit_yen"])
         loaded["store_no"] = int(loaded["store_no"])
         _rival_stores.append(loaded)
@@ -4898,6 +4976,8 @@ func _close_store_day() -> void:
 # 100 (StoreRating.next_day_popularity). This replaces task #124's 知名度
 # model (decision 0195), which was this project's own invention.
 const NEW_STORE_POPULARITY := 20
+# The program's store sizes (+0xC70): small, small, medium, medium, large, large.
+const RIVAL_SIZE_TIERS := ["small", "small", "medium", "medium", "large", "large"]
 const PROMOTION_CASH_MULTIPLE := 5
 
 
