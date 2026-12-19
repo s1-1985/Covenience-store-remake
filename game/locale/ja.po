@@ -1070,3 +1070,12 @@ msgstr "強盗"
 
 msgid "fire"
 msgstr "火災"
+
+msgid "rival company gone"
+msgstr "ライバルの店がすべて撤退しました"
+
+msgid "shoplifted"
+msgstr "万引きされた"
+
+msgid "shoplifting month"
+msgstr "今月の万引き"

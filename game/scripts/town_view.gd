@@ -302,6 +302,9 @@ func _draw_guide_map(guide: Dictionary) -> void:
     for entry in guide.get("rival_stores", []):
         rival_sprites[str(entry["id"])] = str(entry["sprite"])
     for rival in simulation._rival_stores:
+        # Task #136: a store the rival company opened during the game.
+        if not rival_sprites.has(str(rival["id"])) and not str(rival.get("sprite", "")).is_empty():
+            rival_sprites[str(rival["id"])] = str(rival["sprite"])
         var cell := Vector2(rival["position"])
         if not shown_rect.encloses(Rect2(cell, Vector2(2, 2))):
             continue

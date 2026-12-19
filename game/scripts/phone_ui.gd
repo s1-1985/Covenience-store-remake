@@ -65,7 +65,7 @@ const STAFF_STATE_TEXT := {
 const EVENT_NOTICES := [
     "store_built", "facility_built", "inducement_started", "town_building_built", "rival_withdrew", "rival_opened", "rival_bought_out", "month_end_settlement",
     "checkout_anger_triggered", "staff_exhausted", "promotion_fired", "chain_expanded", "store_opened",
-    "store_rank_changed", "manager_advice", "promotion_cancelled", "manager_report", "sales_report", "town_press", "robbery", "fire",
+    "store_rank_changed", "manager_advice", "promotion_cancelled", "manager_report", "sales_report", "town_press", "robbery", "fire", "rival_company_gone", "shoplifting_month",
 ]
 
 var main
@@ -905,10 +905,16 @@ func _notice_text(event_type: String, details: Dictionary) -> String:
             return "人口が%s人を超え、%sが建ちました" % [
                 main._format_integer(int(milestone.get("population", 0))), str(milestone.get("name", "")),
             ]
+        # Task #136: the program's lines (msg 213-215).
         "rival_withdrew":
-            return "%s が撤退しました" % _rival_name(str(details.get("rival_id", "")))
+            return "%sが\n店じまいしました" % str(details.get("name", _rival_name(str(details.get("rival_id", "")))))
         "rival_opened":
-            return "%s が新しく出店しました" % _rival_name(str(details.get("rival_id", "")))
+            return "%s\nがオープンしました" % str(details.get("name", _rival_name(str(details.get("rival_id", "")))))
+        # Task #137: the program's msg 207.
+        "shoplifting_month":
+            return "%s：今月、%s円分\n万引きされてしまいました" % [main.simulation.store_field(int(details.get("store_index", 0)), "store_name"), main._format_integer(int(details.get("yen", 0)))]
+        "rival_company_gone":
+            return "ライバルの店は\nすべて撤退しました"
         "checkout_anger_triggered":
             return "レジが遅くてお客さんが怒った！"
         "staff_exhausted":
@@ -973,7 +979,7 @@ func _facility_name(facility_id: String) -> String:
 
 
 func _rival_name(rival_id: String) -> String:
-    return str(main.simulation._rival_guide_entry(rival_id).get("name", "ライバル店"))
+    return main.simulation.rival_display_name(rival_id)
 
 
 func _staff_name(staff_id: String, store_index := -1) -> String:

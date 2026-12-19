@@ -3511,6 +3511,11 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         self.assertIn("a robbery takes today's takings x 8 and wipes today's takings", smoke)
         self.assertIn('"robbery":', phone)
         self.assertIn('"fire":', phone)
+        # Task #137: shoplifting (0x800340FC, CONFIRMED_BINARY).
+        self.assertIn("func _try_shoplift(customer, product_id: String) -> bool:", simulation)
+        self.assertIn('if skip_reason == "budget" and _try_shoplift(customer, product_id):', simulation)
+        self.assertIn("a customer who cannot pay, with 100 - マナー above 警備, takes the item", smoke)
+        self.assertIn('"shoplifting_month":', phone)
 
     def test_business_hours_presets(self):
         # Task #103: the guide's five fixed hours + 24h + 臨時休業.
@@ -4110,10 +4115,24 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         for text in (
             "the rival withdrawal shape must stay tagged REMAKE_BALANCED_DEFAULT",
             "rival pressure at 20%% off must be 15/17",
-            "the withdrawn branch must reopen on the best other site (13, 9)",
             "the 本店 must hold on while the rival has a branch",
         ):
             self.assertIn(text, smoke)
+        # Task #136: in the real game the rival company follows the program
+        # (0x8002A8E0, CONFIRMED_BINARY); its books' shape is tagged.
+        company = self.config["ps1_program_tables"]["rival_company"]
+        self.assertEqual(company["start_cash_yen"], 100_000_000)
+        self.assertEqual(company["player_start_cash_yen"], self.config["guide_starting_store"].get("starting_cash_yen", company["player_start_cash_yen"]))
+        self.assertEqual([s["store_no"] for s in company["start_stores"]], [1, 2])
+        self.assertEqual((company["loss_months_to_withdraw"], company["open_chance_one_in"]), (6, 4))
+        notes = self.config["ps1_program_tables"]["evidence_note"]
+        self.assertIn("Task #136, CONFIRMED_BINARY", notes)
+        self.assertIn("REMAKE_BALANCED_DEFAULT: this project does not run the rival stores' floors", notes)
+        self.assertIn("# developed square), pays no permits, and its size is only recorded. ---", simulation)
+        self.assertIn("# the company can pay for it. REMAKE_BALANCED_DEFAULT: this project does not", simulation)
+        self.assertIn("the rival books' shape must stay tagged REMAKE_BALANCED_DEFAULT", smoke)
+        self.assertIn("after six losing months in a row the 2号店 withdraws", smoke)
+        self.assertIn("the new store is ライバル3号店 with 1-3 staff, paid from the company's money", smoke)
 
     def test_save_keeps_staff_growth_stamina_and_survey(self):
         # Task #107: these used to go back to their starting values on load.
