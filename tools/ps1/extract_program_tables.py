@@ -244,7 +244,12 @@ def build_block(config):
             "rule keeps it, at the list price, less their restock cost, its staff's wages and its fixtures' "
             "upkeep for its hours; a new store "
             "takes the same 2x2 site as the others, any free site (the program also needs a developed square), "
-            "and pays no permits (which goods the rival layout carries is not read)."
+            "and pays no permits (which goods the rival layout carries is not read). Task #138, CONFIRMED_BINARY "
+            "(0x800275F8): on the 1st at 0:00, when a roll mod 4 is at or under the town's number (初級 0), "
+            "the rival company books the dearest advert it holds ten times the cost of, and pays for it on "
+            "the advert's day and hour; a company (the player or the rival) holding over 15億円 gives "
+            "everything above 10億円 to the town and each of its stores gains 5 評価 (donation). Where the "
+            "program raises 人気 for an advert is not read, so the rival's advert changes no figure."
         ),
         "visit_rows": rows,
         "customer_mixes": mixes,
@@ -288,7 +293,9 @@ def build_block(config):
             "loss_months_to_withdraw": 6, "open_chance_one_in": 4, "staff_count": [1, 3],
             "hours_choices": hours_ids, "head_closes_with_player_stores": 9, "head_closes_in_month": 1,
             "size_choices_by_most_stores": [[3, 2], [6, 4], [99, 6]],
+            "town_number": town[0], "promotion_cash_multiple": 10,
         },
+        "donation": {"above_yen": 1_500_000_000, "keep_yen": 1_000_000_000, "rating_gain": 5},
         "town_press": {
             "chance_one_in": 16384, "min_town_heads": 10000, "min_stores": 5, "prize_yen_per_store": 10_000_000,
             "manager_raise": 2, "kinds": ["contest", "popular", "clean", "service", "cheap"],

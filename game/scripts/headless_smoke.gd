@@ -4245,6 +4245,33 @@ func _check_rival_withdrawal() -> bool:
     if opener._open_rival_store():
         _fail("no new store the company cannot pay for")
         return false
+    # Task #138: the rival's advert (booked with ten times its cost in hand)
+    # and the donation above 15億円 (CONFIRMED_BINARY, 0x800275F8).
+    var advertiser = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
+    advertiser.try_buy_store_site(Vector2i(13, 21), "small_top")
+    var booked := {}
+    for roll in 200:
+        advertiser._rival_cash_yen = 40_000_000
+        advertiser._book_rival_promotion()
+        booked[advertiser._rival_promotion_id] = int(booked.get(advertiser._rival_promotion_id, 0)) + 1
+    if booked.has("tv") or not booked.has("radio") or int(booked.get("radio", 0)) < 25 or int(booked.get("radio", 0)) > 80:
+        _fail("in the 初級 town the rival books 1 month in 4 the dearest advert it holds ten times: %s" % [booked])
+        return false
+    advertiser._rival_promotion_id = "radio"
+    var advert_cash: int = advertiser.rival_cash_yen()
+    advertiser._days_completed_this_month = 0
+    advertiser.minute_of_day = 17 * 60
+    advertiser._fire_rival_promotion()
+    if advertiser.rival_cash_yen() != advert_cash - 3_000_000 or advertiser._rival_promotion_id != "" or advertiser.event_log.count_type("rival_promotion") != 1:
+        _fail("the rival pays for its radio advert on its day and hour")
+        return false
+    advertiser.economy.cash_yen = 1_600_000_000
+    var rating_start: int = advertiser.internal_rating_value
+    advertiser._rival_cash_yen = 1_700_000_000
+    advertiser._step_donations_month()
+    if advertiser.economy.cash_yen != 1_000_000_000 or advertiser.internal_rating_value != mini(100, rating_start + 5) or advertiser.rival_cash_yen() != 1_000_000_000:
+        _fail("over 15億円 everything above 10億円 goes to the town and each store gains 5 評価")
+        return false
     var reloaded = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
     if not reloaded.load_state(JSON.parse_string(JSON.stringify(opener.save_state()))) or reloaded._rival_index(str(opened["id"])) < 0 or reloaded.rival_display_name(str(opened["id"])) != "ライバル3号店" or reloaded.rival_cash_yen() != 0:
         _fail("the rival company's stores and money survive a save and load")

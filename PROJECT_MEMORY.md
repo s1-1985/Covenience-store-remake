@@ -2257,8 +2257,11 @@ matches the project exactly; 123/143 visit rows match the program exactly (平�
 - #137: correction of #135 -- shoplifting is in the program (0x800340FC: a customer who cannot pay, at a shelf or
   wagon, with 100 - マナー above 警備, takes it and walks out; on the 1st a shoplifted store loses 1 評価, msg 207).
   Wage demands (msg 235) still have no code reference found.
+- #138 (decision 0208): the rival books an advert 1 month in 4 in the 初級 town (the dearest it holds 10x the
+  cost of) and pays on its day and hour; a company over 15億円 gives everything above 10億円 to the town and
+  its stores gain 5 評価 (0x800275F8). Where an advert raises 人気 is not read; the rival's advert changes no figure.
 - Found, not built: the town file holds the whole 60x50 beginner map (the project's map is the guide screenshot's
-  41x35 part), the rival company's adverts and donations (0x800275F8), and the rivals' 評価/人気 changes.
+  41x35 part), and the rivals' 評価/人気 changes.
 
 The next large milestone is **turning the single scripted vertical slice into reusable gameplay**:
 

@@ -239,6 +239,8 @@ var _rival_stores: Array[Dictionary] = []
 var _rival_cash_yen := 0
 var _rival_stores_opened := 0
 var _most_town_stores := 0
+# Task #138: the advert the rival company has booked this month ("" = none).
+var _rival_promotion_id := ""
 # Task #136: rival company rolls, apart from the customer rolls.
 var _rival_rng := RandomNumberGenerator.new()
 # Task #101: rival branches the player bought out, now the player's own
@@ -1764,6 +1766,7 @@ func _load_rivals() -> void:
     _rival_cash_yen = int(company.get("start_cash_yen", 0))
     _rival_stores_opened = _rival_stores.size()
     _most_town_stores = _rival_stores.size() + 1
+    _rival_promotion_id = ""
     _rival_rng.seed = int(config["demand"]["rng_seed"]) + 136
 
 
@@ -2213,8 +2216,56 @@ func _step_rival_company_month() -> void:
         return
     if _rival_rng.randi_range(0, int(company["open_chance_one_in"]) - 1) == 0:
         changed = _open_rival_store() or changed
+    _book_rival_promotion()
     if changed:
         _for_each_store(_refresh_store_catchment)
+
+
+# Task #138 (CONFIRMED_BINARY, 0x800275F8): on the 1st, when a roll mod 4
+# is at or under the town's number (初級 0: 1 in 4), the company books the
+# dearest advert it holds ten times the cost of, and pays on the advert's
+# day and hour. Where the program raises 人気 for it is not read, so it
+# changes no figure here.
+func _book_rival_promotion() -> void:
+    var company := _rival_company()
+    _rival_promotion_id = ""
+    if _rival_rng.randi_range(0, 3) > int(company["town_number"]):
+        return
+    var catalog: Array = config["promotions"]
+    for index in range(catalog.size() - 1, -1, -1):
+        if _rival_cash_yen >= int(catalog[index]["cost_yen"]) * int(company["promotion_cash_multiple"]):
+            _rival_promotion_id = str(catalog[index]["promotion_id"])
+            return
+
+
+func _fire_rival_promotion() -> void:
+    if _rival_promotion_id.is_empty() or minute_of_day % 60 != 0 or _rival_stores.is_empty():
+        return
+    var entry: Dictionary = _promotion_catalog[_rival_promotion_id]
+    if _days_completed_this_month + 1 != int(entry["trigger_day"]) or minute_of_day / 60 != int(entry["trigger_hour"]):
+        return
+    _rival_cash_yen -= int(entry["cost_yen"])
+    _record_event("rival_promotion", {"promotion_id": _rival_promotion_id})
+    _rival_promotion_id = ""
+
+
+# Task #138 (CONFIRMED_BINARY, 0x800275F8): on the 1st, a company holding
+# over 15億円 gives everything above 10億円 to the town, and each of its
+# stores gains 5 評価 (to 100).
+func _step_donations_month() -> void:
+    if _program_demand == null:
+        return
+    var rules: Dictionary = _program_demand.tables["donation"]
+    if economy.cash_yen > int(rules["above_yen"]):
+        var gift: int = economy.cash_yen - int(rules["keep_yen"])
+        economy.record_explicit_expense("donation", minute_of_day, gift)
+        _for_each_store(func():
+            internal_rating_value = mini(StoreRatingScript.RATING_CAP, internal_rating_value + int(rules["rating_gain"]))
+            star_rating = _store_rating.star_rank_for_internal_value(internal_rating_value)
+        )
+        _record_event("donation", {"yen": gift})
+    if _rival_cash_yen > int(rules["above_yen"]):
+        _rival_cash_yen = int(rules["keep_yen"])
 
 
 func _close_rival_store(rival_id: String) -> void:
@@ -4127,7 +4178,7 @@ func save_state() -> Dictionary:
             "sprite": str(rival.get("sprite", "")),
             "size_index": int(rival.get("size_index", 0)),
         }),
-        "rival_company": {"cash_yen": _rival_cash_yen, "stores_opened": _rival_stores_opened, "most_town_stores": _most_town_stores},
+        "rival_company": {"cash_yen": _rival_cash_yen, "stores_opened": _rival_stores_opened, "most_town_stores": _most_town_stores, "promotion_id": _rival_promotion_id},
         # Task #111 (schema 9): facilities built through 誘致, and the one
         # under construction.
         # Task #114 (schema 9): the town's population and its own buildings.
@@ -4302,6 +4353,7 @@ func load_state(data: Dictionary) -> bool:
         _rival_cash_yen = int(company_data["cash_yen"])
         _rival_stores_opened = int(company_data["stores_opened"])
         _most_town_stores = int(company_data["most_town_stores"])
+        _rival_promotion_id = str(company_data.get("promotion_id", ""))
     for waiting in data["rivals_to_reopen"]:
         _rivals_to_reopen.append({"id": str(waiting["id"]), "left": _vec2i_from_array(waiting["left"])})
     for rival_id in data["investigated_rival_ids"]:
@@ -4612,6 +4664,7 @@ func _all_staff_are_walkable() -> bool:
 func _advance_minute_of_day() -> void:
     minute_of_day += _step_game_minutes
     _for_each_store(_fire_due_promotions)
+    _fire_rival_promotion()
     while minute_of_day >= 24 * 60:
         minute_of_day -= 24 * 60
         _handle_day_boundary()
@@ -4800,6 +4853,7 @@ func _settle_month_end() -> void:
     _revenue_at_month_start = economy.recorded_revenue_yen()
     _expense_index_at_month_start = economy.expense_records.size()
     _step_rivals_at_month_end()
+    _step_donations_month()
     _grow_town_at_month_end()
     _evaluate_terminal_state()
 
