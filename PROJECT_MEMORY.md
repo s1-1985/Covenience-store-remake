@@ -2284,6 +2284,10 @@ matches the project exactly; 123/143 visit rows match the program exactly (å¹³æ—
   manager at 130%. Play moves 1/8 of the money; on the 1st the other 7/8 moves and the month's figures are x8.
   +0xD48 is the month's sales. The rating runs before that day's close, so its sales check sees days 1-3 only
   (inference from the call order).
+- Analysis only (docs/research/ps1-staff-ai-2026-12-19.md): staff behaviour (0x80036AC0). Jobs 1 register,
+  2 restock, 4 clean, 3 rest; an idle staff member with full stamina picks register > restock > clean on its
+  slot's turn; a second one joins a job only if 1-100 beats the others' skill sum; working costs 1 stamina at
+  1/4 per update, recovered only on the back-room tiles. Coverage gauge: 53 of 410 game functions named (13%).
 
 The next large milestone is **turning the single scripted vertical slice into reusable gameplay**:
 
