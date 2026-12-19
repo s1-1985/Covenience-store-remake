@@ -2279,6 +2279,11 @@ matches the project exactly; 123/143 visit rows match the program exactly (平�
   growth (0x8002BD54) moves each square's land price by chance from store records, stations and roads, builds
   houses on land >= 8, balances companies/shops against residents, and raises one facility a month and stations
   and the 役場 by population (5000/8000/16000/20000: 町役場/市役所/区役所/都庁) -- unlike the remake's fixed growth.
+- Analysis only (same doc, section 7): a store keeps [upkeep, wages, unused, purchases, sales] per day (+0xD88),
+  month (+0xD38) and total (+0xCE8). Upkeep = fixtures' hourly cost x open hours; wages = staff x hours, the
+  manager at 130%. Play moves 1/8 of the money; on the 1st the other 7/8 moves and the month's figures are x8.
+  +0xD48 is the month's sales. The rating runs before that day's close, so its sales check sees days 1-3 only
+  (inference from the call order).
 
 The next large milestone is **turning the single scripted vertical slice into reusable gameplay**:
 
