@@ -2786,10 +2786,10 @@ func _initialize() -> void:
     if fake_town_box["origin"] != Vector2i(-3, -4) or fake_town_box["size"] != Vector2i(9, 12):
         _fail("town view bounding box did not cover every marker with the expected margin")
         return
-    # Task #90: with the guide p.11 beginner map in the config, the town
-    # view draws that 41x35-tile town, sized to sit left of the panel.
-    if economy_ui_scene.town_view.guide_map_tiles() != Vector2i(41, 35):
-        _fail("the town view must draw the guide's beginner-map town")
+    # Task #90/#139: the town view draws the program's 60x50 beginner town,
+    # sized to sit left of the panel.
+    if economy_ui_scene.town_view.guide_map_tiles() != Vector2i(60, 50):
+        _fail("the town view must draw the program's beginner town")
         return
     var town_tile_pixels: float = economy_ui_scene.town_view.map_tile_pixels
     var town_shown: Vector2i = economy_ui_scene.town_view.view_tiles()
@@ -2804,7 +2804,7 @@ func _initialize() -> void:
         _fail("the town view must not scroll past the town's top-left edge")
         return
     economy_ui_scene.town_view.scroll_by_tiles(Vector2i(1000, 1000))
-    if economy_ui_scene.town_view.view_origin_tile != Vector2i(41, 35) - town_shown:
+    if economy_ui_scene.town_view.view_origin_tile != Vector2i(60, 50) - town_shown:
         _fail("the town view must stop at the town's bottom-right edge")
         return
     economy_ui_scene.town_view.center_on_store()
@@ -3222,13 +3222,13 @@ func _check_store_site(config: Dictionary) -> bool:
         _fail("the vacant site (13, 21) must cost 21,000,000 yen: %s" % vacant)
         return false
     var with_house: Dictionary = simulation.store_site_quote(Vector2i(12, 20))
-    if int(with_house["land_yen"]) != 27_000_000 or int(with_house["building_yen"]) != 10_000_000 or int(with_house["total_yen"]) != 37_000_000:
+    if int(with_house["land_yen"]) != 21_000_000 or int(with_house["building_yen"]) != 5_000_000 or int(with_house["total_yen"]) != 26_000_000:
         _fail("a site with a house must cost its land plus half the house's value: %s" % with_house)
         return false
     if str(with_house["label"]).is_empty():
         _fail("a site with a building must name it")
         return false
-    for blocked in [Vector2i(11, 20), Vector2i(5, 12), Vector2i(40, 34), Vector2i(-1, 3)]:
+    for blocked in [Vector2i(15, 20), Vector2i(5, 17), Vector2i(59, 49), Vector2i(-1, 3)]:
         if bool(simulation.store_site_quote(blocked)["buildable"]):
             _fail("roads, the railway and the map edge are not building sites: %s" % blocked)
             return false
@@ -3236,8 +3236,8 @@ func _check_store_site(config: Dictionary) -> bool:
     # dearest vacant examples, and at least one sits at each end.
     var lowest := 1 << 40
     var highest := 0
-    for y in 35:
-        for x in 41:
+    for y in 50:
+        for x in 60:
             var quote: Dictionary = simulation.store_site_quote(Vector2i(x, y))
             if bool(quote["buildable"]) and int(quote["building_yen"]) == 0:
                 lowest = mini(lowest, int(quote["land_yen"]))
@@ -3257,7 +3257,7 @@ func _check_store_site(config: Dictionary) -> bool:
     if bool(near["buildable"]) or str(near["reason"]) != "too_close_to_store":
         _fail("a site 3 squares from a rival store must be refused")
         return false
-    var apart: Dictionary = rival_simulation.store_site_quote(Vector2i(16, 30))
+    var apart: Dictionary = rival_simulation.store_site_quote(Vector2i(11, 29))
     if not bool(apart["buildable"]) or bool(apart["permits_available"]["tobacco"]):
         _fail("5+ squares away the site is buildable, but inside the rival's 7-square tobacco range: %s" % apart)
         return false
@@ -3266,14 +3266,14 @@ func _check_store_site(config: Dictionary) -> bool:
         _fail("the test budget cannot buy land")
         return false
     simulation.economy.cash_yen = 200_000_000
-    if simulation.try_buy_store_site(Vector2i(11, 20)):
+    if simulation.try_buy_store_site(Vector2i(15, 20)):
         _fail("a road square cannot be bought")
         return false
     if not simulation.try_buy_store_site(Vector2i(12, 20)):
         _fail("the house site must be buyable with 200,000,000 yen")
         return false
-    if simulation.economy.cash_yen != 200_000_000 - 37_000_000:
-        _fail("buying must pay the quoted 37,000,000 yen")
+    if simulation.economy.cash_yen != 200_000_000 - 26_000_000:
+        _fail("buying must pay the quoted 26,000,000 yen")
         return false
     if simulation.store_site_origin != Vector2i(12, 20) or simulation._player_store_position != Vector2i(12, 20):
         _fail("the bought site must become the store's position")
@@ -3292,12 +3292,12 @@ func _check_store_site(config: Dictionary) -> bool:
     if simulation.try_buy_store_site(Vector2i(30, 30)):
         _fail("a game has one store site")
         return false
-    if int(simulation.snapshot()["land_value_yen"]) != 27_000_000:
+    if int(simulation.snapshot()["land_value_yen"]) != 21_000_000:
         _fail("the HUD land value must be the bought site's own land price")
         return false
     # A denser catchment draws more people than a sparse one.
     var dense_population := int(simulation.store_site_quote(Vector2i(9, 4))["nearby_population"])
-    var sparse_population := int(simulation.store_site_quote(Vector2i(0, 18))["nearby_population"])
+    var sparse_population := int(simulation.store_site_quote(Vector2i(0, 22))["nearby_population"])
     if dense_population <= sparse_population:
         _fail("a built-up site must draw more nearby population than an empty one")
         return false
@@ -3594,7 +3594,7 @@ func _check_rival_buyout() -> bool:
     if simulation.economy.cash_yen != cash_before - 46_721_490 or simulation.player_store_count != 2:
         _fail("buying out pays the price and adds a store to the chain")
         return false
-    if simulation._rival_stores.size() != 1 or simulation.owned_branches.size() != 1 or simulation.rival_at(Vector2i(27, 9)) != "":
+    if simulation._rival_stores.size() != 1 or simulation.owned_branches.size() != 1 or simulation.rival_at(Vector2i(14, 10)) != "":
         _fail("the bought branch is no longer a rival")
         return false
     if simulation.demand.nearby_population < population_before:
@@ -4153,12 +4153,12 @@ func _check_rival_withdrawal() -> bool:
         _fail("the rival withdrawal shape must stay tagged REMAKE_BALANCED_DEFAULT")
         return false
     var simulation = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
-    if not simulation.try_buy_store_site(Vector2i(32, 9), "small_top"):
+    if not simulation.try_buy_store_site(Vector2i(19, 10), "small_top"):
         _fail("the site next to the rival 2号店 must be buildable")
         return false
-    var pressure: float = simulation.store_site.rival_pressure(Vector2i(27, 9), [Vector2i(32, 9)], -20, 20)
-    if absf(pressure - 15.0 / 17.0) > 1e-6:
-        _fail("rival pressure at 20%% off must be 15/17: %f" % pressure)
+    var pressure: float = simulation.store_site.rival_pressure(Vector2i(14, 10), [Vector2i(19, 10)], -20, 20)
+    if absf(pressure - 64.0 / 89.0) > 1e-6:
+        _fail("rival pressure at 20%% off must be 64/89: %f" % pressure)
         return false
     var company: Dictionary = fresh["ps1_program_tables"]["rival_company"]
     if simulation.rival_cash_yen() != int(company["start_cash_yen"]) or simulation.rival_cash_yen() != 100_000_000:
@@ -4191,7 +4191,7 @@ func _check_rival_withdrawal() -> bool:
         branch["month_profit_yen"] = -1
         hq["month_profit_yen"] = 0
         simulation._step_rival_company_month()
-    if simulation.rival_deficit_months("rival-02") != 5 or simulation.rival_at(Vector2i(27, 9)) != "rival-02":
+    if simulation.rival_deficit_months("rival-02") != 5 or simulation.rival_at(Vector2i(14, 10)) != "rival-02":
         _fail("five losing months do not make a rival withdraw yet")
         return false
     branch["month_profit_yen"] = 0
@@ -4200,9 +4200,9 @@ func _check_rival_withdrawal() -> bool:
         _fail("a month in profit starts the losing months again")
         return false
     simulation._rival_stores = simulation._rival_stores.filter(func(rival): return str(rival["id"]) in ["rival-hq", "rival-02"])
-    var land_back: int = int(round(float(simulation.store_site.start_land_price_yen(Vector2i(27, 9))) * simulation.land_price_growth_factor()))
+    var land_back: int = int(round(float(simulation.store_site.start_land_price_yen(Vector2i(14, 10))) * simulation.land_price_growth_factor()))
     var closer = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
-    closer.try_buy_store_site(Vector2i(32, 9), "small_top")
+    closer.try_buy_store_site(Vector2i(19, 10), "small_top")
     var closer_cash: int = closer.rival_cash_yen()
     closer._close_rival_store("rival-02")
     if closer.rival_cash_yen() != closer_cash + land_back + int(company["layout_fixture_price_yen"]):
@@ -4212,7 +4212,7 @@ func _check_rival_withdrawal() -> bool:
         branch["month_profit_yen"] = -1
         hq["month_profit_yen"] = -1
         simulation._step_rival_company_month()
-    if simulation.rival_at(Vector2i(27, 9)) != "" or simulation.event_log.count_type("rival_withdrew") < 1:
+    if simulation.rival_at(Vector2i(14, 10)) != "" or simulation.event_log.count_type("rival_withdrew") < 1:
         _fail("after six losing months in a row the 2号店 withdraws")
         return false
     # The 本店 held on while it had the branch; alone it closes too.
@@ -4437,7 +4437,7 @@ func _check_inducement() -> bool:
     if simulation.inducement_facilities().size() != 18:
         _fail("the guide lists 18 facilities that can be induced")
         return false
-    var quote: Dictionary = simulation.inducement_quote("police_box", Vector2i(16, 21))
+    var quote: Dictionary = simulation.inducement_quote("police_box", Vector2i(11, 21))
     if not bool(quote["placeable"]) or int(quote["aid_yen"]) != 400_000 or int(quote["place_yen"]) != 2_100_000:
         _fail("a 交番 next to the store costs 400,000 aid + 2,100,000 for the place: %s" % quote)
         return false
@@ -4448,14 +4448,14 @@ func _check_inducement() -> bool:
         _fail("a facility cannot be put on a road")
         return false
     var cash_before: int = simulation.economy.cash_yen
-    if not simulation.try_induce("police_box", Vector2i(16, 21)) or simulation.economy.cash_yen != cash_before - 2_500_000:
+    if not simulation.try_induce("police_box", Vector2i(11, 21)) or simulation.economy.cash_yen != cash_before - 2_500_000:
         _fail("inducing pays the aid and the place price")
         return false
     var wait: int = int(simulation.pending_inducement["ready_day"]) - simulation.day_count
     if wait < 4 or wait > 7:
         _fail("a facility takes 1ヶ月(+0〜3日) = 4-7 days: %d" % wait)
         return false
-    if str(simulation.inducement_quote("pool", Vector2i(16, 24))["reason"]) != "one_at_a_time":
+    if str(simulation.inducement_quote("pool", Vector2i(13, 24))["reason"]) != "one_at_a_time":
         _fail("only one facility can be under 誘致 at a time")
         return false
     if simulation.inducement_security_bonus() != 0.0:
@@ -4475,15 +4475,15 @@ func _check_inducement() -> bool:
         _fail("a 交番 inside the store's 16x16 area adds 40 セキュリティ: %s" % simulation.inducement_security_bonus())
         return false
     # A pool on a house takes the house in.
-    if not simulation.try_induce("pool", Vector2i(16, 24)):
+    if not simulation.try_induce("pool", Vector2i(13, 24)):
         _fail("a pool can be induced once the 交番 is finished")
         return false
     for day in 8:
         simulation._handle_day_boundary()
-    if not simulation.bought_buildings().has(113):
+    if not simulation.bought_buildings().has(172):
         _fail("a facility takes in the building standing on its squares")
         return false
-    simulation.try_induce("park", Vector2i(13, 24))
+    simulation.try_induce("park", Vector2i(18, 21))
     var reloaded = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
     if not reloaded.load_state(JSON.parse_string(JSON.stringify(simulation.save_state()))):
         _fail("a save with induced facilities must load")
@@ -4491,7 +4491,7 @@ func _check_inducement() -> bool:
     if (
         reloaded.induced_facilities.size() != 2 or reloaded.store_site.buildings.size() != simulation.store_site.buildings.size()
         or reloaded.inducement_security_bonus() != 40.0 or str(reloaded.pending_inducement.get("facility_id", "")) != "park"
-        or not reloaded.bought_buildings().has(113)
+        or not reloaded.bought_buildings().has(172)
     ):
         _fail("load must rebuild the induced facilities and the one under construction")
         return false
@@ -4550,7 +4550,8 @@ func _check_town_growth() -> bool:
     if months < 90 or months > 100:
         _fail("the 都庁 must go up after about 8 years: %d months" % months)
         return false
-    var expected := {"city_office": Vector2i(19, 16), "station": Vector2i(19, 13), "ward_office": Vector2i(6, 15), "metropolitan_office": Vector2i(17, 27)}
+    # Task #139: the 役所 rise on the 役場用地 (17, 30).
+    var expected := {"city_office": Vector2i(17, 30), "station": Vector2i(29, 19), "ward_office": Vector2i(17, 30), "metropolitan_office": Vector2i(17, 30)}
     for built in simulation.town_milestones:
         if expected[str(built["id"])] != built["origin"]:
             _fail("%s must go up at %s, not %s" % [built["id"], expected[str(built["id"])], built["origin"]])

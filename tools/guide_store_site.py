@@ -33,7 +33,7 @@ STORE_SITE_PRICE_STEP_YEN = 1_000_000
 # p.10): 7 squares out from the 2x2 store on every side. Used here, by
 # analogy, as the area whose buildings send customers to the store.
 STORE_SITE_CATCHMENT_TILES = 7
-STORE_SITE_UNBUILDABLE = ("R", "T")
+STORE_SITE_UNBUILDABLE = ("R", "T", "L")
 # DATA4 prints building prices as bare numbers (住宅(小A) 1000). PROVISIONAL:
 # read as 万円, the only unit under which the guide's own example of a lot
 # with a house (34,000,000) comes out next to its vacant ones (26-30,000,000).
@@ -427,6 +427,9 @@ def place_town_buildings(block, stores):
         site = best_town_building_site(
             block["tile_rows"], buildings, milestone["size"], stores, removed, milestone["near_railway"]
         )
+        # Task #139: the 役所 rise on the 役場用地 (the program's town).
+        if not milestone["near_railway"] and block["town_growth"].get("town_hall_lot"):
+            site = tuple(block["town_growth"]["town_hall_lot"])
         tiles = building_tiles(buildings)
         for dy in range(milestone["size"][1]):
             for dx in range(milestone["size"][0]):

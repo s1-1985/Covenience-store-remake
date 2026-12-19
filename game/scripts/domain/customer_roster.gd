@@ -129,6 +129,12 @@ func active_customers() -> Array:
     return result
 
 
+# Task #139 fix: also called once a tick, so customers who leave while no
+# one new comes in (the night) are not kept past KEPT_DONE_CUSTOMERS.
+func forget_old_done_customers() -> void:
+    _forget_old_done_customers()
+
+
 func _forget_old_done_customers() -> void:
     var done_ids: Array = []
     for customer_id in customers:

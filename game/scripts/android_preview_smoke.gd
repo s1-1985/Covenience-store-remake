@@ -55,7 +55,7 @@ func _run() -> void:
         return
     # A real tap on the road square (11, 20) through the viewport's input.
     var town: Node2D = game.town_view
-    var road_point: Vector2 = town.get_global_transform_with_canvas() * ((Vector2(Vector2i(11, 20) - town.view_origin_tile) + Vector2(0.5, 0.5)) * town.map_tile_pixels)
+    var road_point: Vector2 = town.get_global_transform_with_canvas() * ((Vector2(Vector2i(16, 20) - town.view_origin_tile) + Vector2(0.5, 0.5)) * town.map_tile_pixels)
     for pressed in [true, false]:
         var tap := InputEventMouseButton.new()
         tap.button_index = MOUSE_BUTTON_LEFT
@@ -63,7 +63,7 @@ func _run() -> void:
         tap.position = road_point
         tap.global_position = road_point
         game.get_viewport().push_input(tap, true)
-    if not _require(game._site_origin == Vector2i(11, 20), "Tapping the map must pick the square under the finger"):
+    if not _require(game._site_origin == Vector2i(16, 20), "Tapping the map must pick the square under the finger"):
         return
     if not _require(game.site_buy_button.disabled and "建てられません" in game.site_info_label.text, "A road is not a building site"):
         return
@@ -104,13 +104,13 @@ func _run() -> void:
         return
     # Task #101: tapping the rival 2号店 on the town map offers 調査/買収/何もしない.
     game.show_town_map_button.pressed.emit()
-    game._on_map_tapped(Vector2i(28, 10))
+    game._on_map_tapped(Vector2i(15, 11))
     if not _require(game.rival_panel.visible and "買収する（¥46,721,490）" == game.rival_buyout_button.text, "The rival menu offers the buyout: " + game.rival_buyout_button.text):
         return
     game.rival_buyout_button.pressed.emit()
     if not _require(game.simulation.player_store_count == 2 and "競合1店" in game.town_label.text and not game.rival_panel.visible, "Buying out the 2号店 makes it the player's: " + game.town_label.text):
         return
-    game._on_map_tapped(Vector2i(9, 11))
+    game._on_map_tapped(Vector2i(44, 13))
     if not _require(game.rival_buyout_button.disabled and "本店は買収できません" == game.rival_buyout_button.text, "The 本店 cannot be bought"):
         return
     game.find_child("RivalLeaveButton", true, false).pressed.emit()
@@ -336,7 +336,7 @@ func _run() -> void:
     if not _require(game.town_view.visible and phone.induce_panel.visible and game.town_view.site_cursor_size == Vector2i(2, 2), "Choosing a facility opens the town map to place it"):
         return
     var town_now: Node2D = game.town_view
-    var lot_point: Vector2 = town_now.get_global_transform_with_canvas() * ((Vector2(Vector2i(16, 21) - town_now.view_origin_tile) + Vector2(0.5, 0.5)) * town_now.map_tile_pixels)
+    var lot_point: Vector2 = town_now.get_global_transform_with_canvas() * ((Vector2(Vector2i(11, 21) - town_now.view_origin_tile) + Vector2(0.5, 0.5)) * town_now.map_tile_pixels)
     for pressed in [true, false]:
         var lot_tap := InputEventMouseButton.new()
         lot_tap.button_index = MOUSE_BUTTON_LEFT

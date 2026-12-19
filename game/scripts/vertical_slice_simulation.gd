@@ -574,6 +574,7 @@ func tick() -> void:
     var viewed := active_store
     _switch_store(0)
     _for_each_store(_admit_arrival)
+    _for_each_store(func(): customers.forget_old_done_customers())
     _switch_store(viewed)
     if _program_demand != null and store_site != null and minute_of_day % int(_program_demand.tables["spawn_every_game_minutes"]) == 0:
         _step_town_press()
@@ -1215,7 +1216,11 @@ func _allocate_program_day() -> void:
         var size: Array = building["size"]
         for y in range(int(tile[1]), int(tile[1]) + int(size[1])):
             for x in range(int(tile[0]), int(tile[0]) + int(size[0])):
+                # Task #139: the program's town carries each square's own mix
+                # (CONFIRMED_BINARY); buildings put up during the game draw one.
                 var mix := int(_program_demand.square_mix(str(building["sprite"]), Vector2i(x, y)))
+                if building.has("mixes"):
+                    mix = int(building["mixes"][(y - int(tile[1])) * int(size[0]) + x - int(tile[0])])
                 var heads := int(_program_demand.mix_heads(mix))
                 if heads > 0:
                     squares.append([Vector2i(x, y), mix])
@@ -2007,6 +2012,10 @@ func _grow_town_at_month_end() -> void:
         var site: Vector2i = store_site.best_town_building_site(
             Vector2i(int(milestone["size"][0]), int(milestone["size"][1])), stores, _bought_buildings, bool(milestone["near_railway"])
         )
+        # Task #139: the 役所 rise on the town's 役場用地 (CONFIRMED_OFFICIAL,
+        # reference_sim store_events; the program's town marks the 7x7 lot).
+        if not bool(milestone["near_railway"]) and growth.get("town_hall_lot") != null:
+            site = Vector2i(int(growth["town_hall_lot"][0]), int(growth["town_hall_lot"][1]))
         if site == NO_STORE_SITE:
             continue
         _put_up_town_building(milestone_id, site)
