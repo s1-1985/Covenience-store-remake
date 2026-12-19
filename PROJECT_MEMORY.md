@@ -2288,6 +2288,11 @@ matches the project exactly; 123/143 visit rows match the program exactly (å¹³æ—
   2 restock, 4 clean, 3 rest; an idle staff member with full stamina picks register > restock > clean on its
   slot's turn; a second one joins a job only if 1-100 beats the others' skill sum; working costs 1 stamina at
   1/4 per update, recovered only on the back-room tiles. Coverage gauge: 53 of 410 game functions named (13%).
+- Analysis only (docs/research/ps1-function-catalog-2026-12-19.md): every one of the 410 game functions now has
+  an entry: A read in detail (research docs) 63 = 15% (26% of code), B role checked from the instructions 197 =
+  48% (39%), C classified only (screens/text/sound/SDK side, not read) 150 = 37% (35%). A+B: 63% of functions,
+  65% of code. New: main's 8-state loop, 0x80023C20 builds the calendar/store list/store values each update,
+  0x8001B0C8 creates a store record, the message queue (0x8003ECD8/0x8003EF44), save write/read layout.
 
 The next large milestone is **turning the single scripted vertical slice into reusable gameplay**:
 
