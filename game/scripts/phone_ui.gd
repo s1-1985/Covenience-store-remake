@@ -65,7 +65,7 @@ const STAFF_STATE_TEXT := {
 const EVENT_NOTICES := [
     "store_built", "facility_built", "inducement_started", "town_building_built", "rival_withdrew", "rival_opened", "rival_bought_out", "month_end_settlement",
     "checkout_anger_triggered", "staff_exhausted", "promotion_fired", "chain_expanded", "store_opened",
-    "store_rank_changed", "manager_advice", "promotion_cancelled", "manager_report", "sales_report", "town_press", "robbery", "fire", "rival_company_gone", "shoplifting_month",
+    "store_rank_changed", "manager_advice", "promotion_cancelled", "manager_report", "sales_report", "town_press", "robbery", "fire", "rival_company_gone", "shoplifting_month", "rival_promotion", "donation",
 ]
 
 var main
@@ -913,6 +913,11 @@ func _notice_text(event_type: String, details: Dictionary) -> String:
         # Task #137: the program's msg 207.
         "shoplifting_month":
             return "%s：今月、%s円分\n万引きされてしまいました" % [main.simulation.store_field(int(details.get("store_index", 0)), "store_name"), main._format_integer(int(details.get("yen", 0)))]
+        # Task #138: the program's lines (0x80098DC4, 0x80098DE4).
+        "rival_promotion":
+            return "ライバルが\n%sの宣伝活動をおこなっています" % main.tr(str(details.get("promotion_id", "")))
+        "donation":
+            return "資金に余裕があるので\n%s円を\n町の発展のために寄付します" % main._format_integer(int(details.get("yen", 0)))
         "rival_company_gone":
             return "ライバルの店は\nすべて撤退しました"
         "checkout_anger_triggered":

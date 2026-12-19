@@ -4107,7 +4107,7 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         simulation = (GAME_ROOT / "scripts" / "vertical_slice_simulation.gd").read_text(encoding="utf-8")
         body = simulation.split("func _rival_ai() -> Dictionary:")[0].split("# Task #106: rivals losing money")[-1]
         self.assertIn("REMAKE_BALANCED_DEFAULT", body)
-        self.assertIn("    _step_rivals_at_month_end()\n    _grow_town_at_month_end()\n    _evaluate_terminal_state()", simulation)
+        self.assertIn("    _step_rivals_at_month_end()\n    _step_donations_month()\n    _grow_town_at_month_end()\n    _evaluate_terminal_state()", simulation)
         store_site = (GAME_ROOT / "scripts" / "domain" / "store_site.gd").read_text(encoding="utf-8")
         self.assertIn("func rival_pressure(", store_site)
         self.assertIn("func best_open_site(stores: Array, removed: Array = [], avoid: Array = []) -> Vector2i:", store_site)
@@ -4133,6 +4133,12 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         self.assertIn("the rival books' shape must stay tagged REMAKE_BALANCED_DEFAULT", smoke)
         self.assertIn("after six losing months in a row the 2号店 withdraws", smoke)
         self.assertIn("the new store is ライバル3号店 with 1-3 staff, paid from the company's money", smoke)
+        # Task #138: the rival's adverts and the donation (0x800275F8).
+        self.assertEqual(company["promotion_cash_multiple"], 10)
+        self.assertEqual(self.config["ps1_program_tables"]["donation"], {"above_yen": 1_500_000_000, "keep_yen": 1_000_000_000, "rating_gain": 5})
+        self.assertIn("Task #138, CONFIRMED_BINARY", notes)
+        self.assertIn("over 15億円 everything above 10億円 goes to the town and each store gains 5 評価", smoke)
+        self.assertIn("func _step_donations_month() -> void:", simulation)
 
     def test_save_keeps_staff_growth_stamina_and_survey(self):
         # Task #107: these used to go back to their starting values on load.
