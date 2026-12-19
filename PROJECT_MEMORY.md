@@ -2272,6 +2272,13 @@ matches the project exactly; 123/143 visit rows match the program exactly (平�
   its staff's 警備 (with 交番/消防署) and 清掃, its guide サービス (analogy), price and takings
   (REMAKE_BALANCED_DEFAULT). Check: the program's 警備 on the program town gives the guide's rival 89 and 58; 清掃
   gives the guide's 30. Over a year the start rivals sink to 評価/人気 5 (清掃 30 < 75 every month).
+- Analysis only (2026-12-19, docs/research/ps1-town-growth-and-land-2026-12-19.md; no remake change): the town
+  map is at 0x801398F0; square +2 is the land price in 百万円 per square (0x8001DFD0: sum x 1,000,000), so the
+  rival opens only on land of 8百万円/square or more; +4 is the building category, +5 flags (0x10 built, 0x08 no
+  store). The building table really starts at 0x8009D738 (program type = old index + 13). The monthly town
+  growth (0x8002BD54) moves each square's land price by chance from store records, stations and roads, builds
+  houses on land >= 8, balances companies/shops against residents, and raises one facility a month and stations
+  and the 役場 by population (5000/8000/16000/20000: 町役場/市役所/区役所/都庁) -- unlike the remake's fixed growth.
 
 The next large milestone is **turning the single scripted vertical slice into reusable gameplay**:
 
