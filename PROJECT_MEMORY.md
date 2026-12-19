@@ -2262,6 +2262,11 @@ matches the project exactly; 123/143 visit rows match the program exactly (平�
   its stores gain 5 評価 (0x800275F8). Where an advert raises 人気 is not read; the rival's advert changes no figure.
 - Found, not built: the town file holds the whole 60x50 beginner map (the project's map is the guide screenshot's
   41x35 part), and the rivals' 評価/人気 changes.
+- #139 (decision 0209): the town is now the program's own 初級 town (DAT/TOWN0001.BIN, 60x50, CONFIRMED_BINARY,
+  tools/ps1/build_program_town_map.py): 237 buildings with their program types and per-square customer mixes,
+  roads/railway/7x7 役場用地 (17,30), rivals at (43,12)/(14,10); heads total 2177 (guide: 2179). The guide p.11
+  screenshot is not this town (best overlay matches 83 road/rail squares). Offices rise on the 役場用地.
+  REMAKE_BALANCED_DEFAULT: the five ground tiles drawn as grass (41 as trees); missing building pictures borrowed.
 
 The next large milestone is **turning the single scripted vertical slice into reusable gameplay**:
 

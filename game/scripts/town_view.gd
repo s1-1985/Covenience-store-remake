@@ -281,7 +281,9 @@ func _draw_guide_map(guide: Dictionary) -> void:
         var footprint := Rect2(Vector2(int(tile[0]), int(tile[1])), Vector2(int(size[0]), int(size[1])))
         if not shown_rect.encloses(footprint):
             continue
-        _draw_tile(str(building["sprite"]), Rect2(footprint.position * t - origin, footprint.size * t))
+        # Task #139: a building this project has no picture of is drawn with
+        # the nearest one (guide_town_map.buildings[].art).
+        _draw_tile(str(building.get("art", building["sprite"])), Rect2(footprint.position * t - origin, footprint.size * t))
     # The player's store: the flat 本店 mark seen on the original town map
     # (CONFIRMED_VISUAL, video crop) on the 2x2 site the player bought
     # (DATA4 コンビニ(自) 2×2), on paving.

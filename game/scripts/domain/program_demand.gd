@@ -82,7 +82,9 @@ func wants_extra(product: String, month_index: int, focus: int, rng: RandomNumbe
 
 # One of the building type's five candidate mixes for a town square
 # (REMAKE_BALANCED_DEFAULT: the program draws it when the map is made; here
-# it follows from the square's position so it needs no saving).
+# it follows from the square's position so it needs no saving). Task #139:
+# the program's own town carries every square's mix, so this is only for
+# buildings put up during the game (誘致, the town's growth).
 func square_mix(catalog_id: String, square: Vector2i) -> int:
     var entry: Dictionary = tables["building_types"].get(catalog_id, {})
     if entry.is_empty():

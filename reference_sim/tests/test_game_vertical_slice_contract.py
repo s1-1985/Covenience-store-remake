@@ -3125,59 +3125,62 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         )
         self.assertIn("REMAKE_BALANCED_DEFAULT cap anchored to a CONFIRMED_VISUAL count", helper)
 
-    def test_town_map_is_read_from_the_guide_beginner_map_screenshot(self):
-        # Task #90: the town view draws the beginner map's start screen as
-        # printed on guide p.11, read tile by tile.
-        import hashlib
+    def test_town_map_is_the_programs_beginner_town(self):
+        # Task #139: the town view draws the PS program's own beginner town
+        # (DAT/TOWN0001.BIN, CONFIRMED_BINARY), replacing task #90's reading
+        # of the guide p.11 screenshot.
+        import importlib.util
 
         town = self.config["guide_town_map"]
         rows = town["tile_rows"]
-        self.assertEqual((town["width_tiles"], town["height_tiles"]), (41, 35))
-        self.assertEqual(len(rows), 35)
-        self.assertTrue(all(len(row) == 41 and set(row) <= set(town["legend"]) for row in rows))
-        # Straight lines measured on the screenshot: the railway crosses the
-        # whole map; two horizontal roads and one vertical road do too.
-        self.assertEqual(rows[12], "T" * 41)
-        self.assertEqual(rows[6], "R" * 41)
-        self.assertEqual(rows[26], "R" * 41)
-        self.assertTrue(all(row[31] in "RT" for row in rows))
-        # Task #95: the orange 5x5 block is the start screen's selection
-        # cursor, not the player's land; no lot is fixed in the data.
-        self.assertNotIn("O", town["legend"])
-        self.assertNotIn("store_lot_origin_tile", town)
-        self.assertTrue(all(set(rows[y][12:17]) <= set("Gg") for y in range(21, 26)))
-        self.assertIn("CONFIRMED_VISUAL", town["evidence_note"])
-        self.assertIn("PROVISIONAL", town["evidence_note"])
-        self.assertIn("REMAKE_BALANCED_DEFAULT", town["evidence_note"])
-
-        raw_dir = REPO_ROOT / "assets" / "raw" / "conveni_guide_town_v1"
-        manifest = json.loads((raw_dir / "manifest.json").read_text(encoding="utf-8"))
-        asset = manifest["assets"][0]
-        self.assertEqual(asset["source"]["printed_page"], 11)
-        self.assertEqual(
-            hashlib.sha256((raw_dir / asset["file"]).read_bytes()).hexdigest(), asset["sha256"]
+        self.assertEqual((town["width_tiles"], town["height_tiles"]), (60, 50))
+        self.assertEqual(len(rows), 50)
+        self.assertTrue(all(len(row) == 60 and set(row) <= set(town["legend"]) for row in rows))
+        # The program's roads and railway cross the whole town.
+        self.assertEqual(rows[9], "R" * 60)
+        self.assertEqual(rows[18], "T" * 60)
+        self.assertEqual(rows[37], "R" * 60)
+        self.assertTrue(all(row[16] in "RT" for row in rows[:38]))
+        # The 7x7 役場用地 the 役所 rise on.
+        self.assertEqual(town["town_growth"]["town_hall_lot"], [17, 30])
+        self.assertTrue(all(rows[y][17:24] == "L" * 7 for y in range(30, 37)))
+        for tag in ("CONFIRMED_BINARY", "CONFIRMED_OFFICIAL", "REMAKE_BALANCED_DEFAULT"):
+            self.assertIn(tag, town["evidence_note"])
+        self.assertEqual(town["source_file"], "assets/raw/ps1_disc_analysis_v1/files/DAT/TOWN0001.BIN")
+        spec = importlib.util.spec_from_file_location(
+            "build_program_town_map", REPO_ROOT / "tools" / "ps1" / "build_program_town_map.py"
         )
-        self.assertEqual(town["source_image"], "assets/raw/conveni_guide_town_v1/" + asset["file"])
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        self.assertEqual(json.loads(json.dumps(builder.build())), town)
+        # Every square of the program's town carries its customer mix; the
+        # mixes add up to the guide's 2,179 people within a couple.
+        mixes = self.config["ps1_program_tables"]["customer_mixes"]
+        heads = sum(
+            sum(pair[1] for pair in mixes[m]) for b in town["buildings"] for m in b["mixes"] if 0 <= m < len(mixes)
+        )
+        self.assertLessEqual(abs(heads - town["town_growth"]["start_population"]), 5)
 
         town_view = (GAME_ROOT / "scripts" / "town_view.gd").read_text(encoding="utf-8")
-        # Task #93: drawn with the generated terrain tiles and building
-        # sprites; every sprite the data names ships with the game and comes
-        # from the generated package, and each building stands only on
-        # building tiles.
         self.assertIn("REMAKE_BALANCED_DEFAULT: which terrain tile stands for each", town_view)
+        self.assertIn('_draw_tile(str(building.get("art", building["sprite"]))', town_view)
+        builder_source = (REPO_ROOT / "tools" / "ps1" / "build_program_town_map.py").read_text(encoding="utf-8")
+        self.assertIn("# Ground: REMAKE_BALANCED_DEFAULT -- the program's five ground tiles 40-44", builder_source)
+        self.assertIn("# REMAKE_BALANCED_DEFAULT: the buildings this project has no picture of", builder_source)
+        self.assertIn("41 trees; 40, 42, 43 and the 空き地 44 grass", town["evidence_note"])
         raw = REPO_ROOT / "assets" / "raw" / "conveni_map_assets_v2"
         for tile_id in set(town["terrain_tiles"].values()) | {
             "map_road_ns", "map_road_cross", "map_road_t_wes", "map_crossing_basic", "map_road_end_s"
         }:
             self.assertTrue((GAME_ROOT / "assets" / "town" / f"{tile_id}.png").is_file(), tile_id)
-            self.assertTrue((raw / "terrain" / "tiles_64" / f"{tile_id}.png").is_file(), tile_id)
         occupied = set()
         for building in town["buildings"]:
-            sprite = building["sprite"]
-            self.assertTrue((GAME_ROOT / "assets" / "town" / f"{sprite}.png").is_file(), sprite)
-            self.assertTrue((raw / "sprites" / f"{sprite}.png").is_file(), sprite)
+            art = building.get("art", building["sprite"])
+            self.assertTrue((GAME_ROOT / "assets" / "town" / f"{art}.png").is_file(), art)
+            self.assertTrue((raw / "sprites" / f"{art}.png").is_file(), art)
             x, y = building["tile"]
             w, h = building["size"]
+            self.assertEqual(len(building["mixes"]), w * h)
             for dy in range(h):
                 for dx in range(w):
                     self.assertEqual(rows[y + dy][x + dx], "B")
@@ -3185,26 +3188,8 @@ class GameVerticalSliceContractTests(unittest.TestCase):
                     occupied.add((x + dx, y + dy))
         building_tiles = {(x, y) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "B"}
         self.assertEqual(occupied, building_tiles)
-        self.assertGreaterEqual(len({b["sprite"] for b in town["buildings"]}), 10)
+        self.assertEqual(len(town["buildings"]), 237)
         self.assertEqual(town["store_mark_sprite"], "map_blue_hq")
-        self.assertTrue((GAME_ROOT / "assets" / "town" / "map_blue_hq.png").is_file())
-
-    def test_town_map_block_matches_a_fresh_reading_of_the_screenshot(self):
-        # Needs numpy and Pillow (not installed in CI); run locally after
-        # changing tools/build_guide_town_map.py or its source image.
-        try:
-            import importlib.util
-
-            import numpy  # noqa: F401
-            import PIL  # noqa: F401
-        except ImportError:
-            self.skipTest("numpy/Pillow not installed")
-        spec = importlib.util.spec_from_file_location(
-            "build_guide_town_map", REPO_ROOT / "tools" / "build_guide_town_map.py"
-        )
-        builder = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(builder)
-        self.assertEqual(builder.build(), self.config["guide_town_map"])
 
     def test_store_site_is_chosen_freely_with_a_land_price_per_site(self):
         # Task #95: like the original, the player picks any 2x2 site on the
@@ -3252,13 +3237,13 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         with_house = site.site_quote(town, (12, 20))
         self.assertEqual(
             (with_house["land_yen"], with_house["building_yen"], with_house["total_yen"]),
-            (27_000_000, 10_000_000, 37_000_000),
+            (21_000_000, 5_000_000, 26_000_000),
         )
-        self.assertIsNone(site.site_quote(town, (11, 20)))
+        self.assertIsNone(site.site_quote(town, (15, 20)))
         vacant = [
             q["land_yen"]
-            for y in range(35)
-            for x in range(41)
+            for y in range(50)
+            for x in range(60)
             if (q := site.site_quote(town, (x, y))) and not q["bought_buildings"]
         ]
         self.assertEqual(min(vacant), 20_000_000)
@@ -3346,11 +3331,13 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         )
         site = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(site)
-        self.assertEqual(site.place_rivals(town["tile_rows"], town["buildings"]), rivals)
+        # Task #139: the program town's own rival sites (DAT/TOWN0001.BIN store records).
+        starts = self.config["ps1_program_tables"]["rival_company"]["start_stores"]
+        self.assertEqual([r["position"] for r in rivals], [[43, 12], [14, 10]])
+        self.assertEqual([r["position"] for r in rivals], [s["program_site"] for s in starts])
         a, b = (tuple(r["position"]) for r in rivals)
         self.assertGreaterEqual(max(abs(a[0] - b[0]), abs(a[1] - b[1])), town["store_site"]["min_store_distance_tiles"])
         self.assertIn("rival_stores -- the beginner map starts with the rival's 本店 and 2号店", town["evidence_note"])
-        self.assertIn("REMAKE_BALANCED_DEFAULT, each takes in turn", town["evidence_note"])
         store_site = (GAME_ROOT / "scripts" / "domain" / "store_site.gd").read_text(encoding="utf-8")
         self.assertIn("# REMAKE_BALANCED_DEFAULT (tools/guide_store_site.py shared_catchment()).", store_site)
         helper = (GAME_ROOT / "scripts" / "domain" / "guide_starting_store.gd").read_text(encoding="utf-8")
@@ -4093,16 +4080,14 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         self.assertEqual(ai["withdraw_after_deficit_months"], 6)
         self.assertEqual(ai["town_store_limit"], 10)
         self.assertEqual({r["id"]: r["role"] for r in town["rival_stores"]}, {"rival-hq": "head", "rival-02": "branch"})
+        # Task #139: the program town's 2号店 at (14, 10), the player's store next door at (19, 10).
         tiles = site.building_tiles(town["buildings"])
-        self.assertAlmostEqual(site.rival_pressure(tiles, (27, 9), [(32, 9)], -20), 15 / 17)
-        self.assertLess(site.rival_pressure(tiles, (27, 9), [(32, 9)], -5), ai["deficit_pressure_threshold"])
-        self.assertEqual(site.rival_pressure(tiles, (8, 10), [(32, 9)], -20), 0.0)
-        self.assertGreaterEqual(site.rival_pressure(tiles, (8, 10), [(8, 4)], -20), ai["deficit_pressure_threshold"])
-        removed = sorted({tiles[t] for t in site.site_footprint((32, 9)) if t in tiles})
-        self.assertEqual(removed, [8, 73])
+        self.assertAlmostEqual(site.rival_pressure(tiles, (14, 10), [(19, 10)], -20), 64 / 89)
+        self.assertLess(site.rival_pressure(tiles, (14, 10), [(19, 10)], -5), ai["deficit_pressure_threshold"])
+        self.assertEqual(site.rival_pressure(tiles, (43, 12), [(19, 10)], -20), 0.0)
         self.assertEqual(
-            site.best_open_site(town["tile_rows"], town["buildings"], [(8, 10), (32, 9)], removed, avoid=[(27, 9)]),
-            (13, 9),
+            site.best_open_site(town["tile_rows"], town["buildings"], [(43, 12), (14, 10)], [], avoid=[(19, 10)]),
+            (50, 13),
         )
         simulation = (GAME_ROOT / "scripts" / "vertical_slice_simulation.gd").read_text(encoding="utf-8")
         body = simulation.split("func _rival_ai() -> Dictionary:")[0].split("# Task #106: rivals losing money")[-1]
@@ -4114,7 +4099,7 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         smoke = (GAME_ROOT / "scripts" / "headless_smoke.gd").read_text(encoding="utf-8")
         for text in (
             "the rival withdrawal shape must stay tagged REMAKE_BALANCED_DEFAULT",
-            "rival pressure at 20%% off must be 15/17",
+            "rival pressure at 20%% off must be 64/89",
             "the 本店 must hold on while the rival has a branch",
         ):
             self.assertIn(text, smoke)
@@ -4248,8 +4233,8 @@ class GameVerticalSliceContractTests(unittest.TestCase):
             imported = (GAME_ROOT / "assets" / "town" / (facility["sprite"] + ".png.import")).read_text(encoding="utf-8")
             self.assertIn("compress/mode=1", imported)
         # The place price near the store at (13, 21), within the videos' 2-4 million.
-        self.assertEqual(site.inducement_place_price(town, facilities["police_box"], (16, 21)), 2_100_000)
-        self.assertEqual(site.inducement_place_price(town, facilities["pool"], (16, 24)), 3_900_000)
+        self.assertEqual(site.inducement_place_price(town, facilities["police_box"], (11, 21)), 2_100_000)
+        self.assertEqual(site.inducement_place_price(town, facilities["pool"], (13, 24)), 3_200_000)
         simulation = (GAME_ROOT / "scripts" / "vertical_slice_simulation.gd").read_text(encoding="utf-8")
         self.assertIn('"inducement_aid", "inducement_place"', simulation)
         # Task #128: the facility squares go into 警備 before the 100 cap.
@@ -4293,7 +4278,9 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         spec.loader.exec_module(site)
         town = self.config["guide_town_map"]
         growth = town["town_growth"]
-        self.assertEqual(growth, site.TOWN_GROWTH)
+        self.assertEqual({k: v for k, v in growth.items() if k != "town_hall_lot"}, site.TOWN_GROWTH)
+        # Task #139: the program town's 7x7 役場用地 (tile 520).
+        self.assertEqual(growth["town_hall_lot"], [17, 30])
         for tag in ("CONFIRMED_OFFICIAL", "CONFIRMED_VISUAL", "PROVISIONAL", "REMAKE_BALANCED_DEFAULT", "Analogy"):
             self.assertIn(tag, growth["evidence_note"])
         self.assertEqual(growth["start_population"], 2_179)
@@ -4308,8 +4295,8 @@ class GameVerticalSliceContractTests(unittest.TestCase):
             months += 1
         self.assertTrue(90 <= months <= 100, months)
         self.assertEqual(
-            site.place_town_buildings(town, [(13, 21), (8, 10), (27, 9)]),
-            {"city_office": (19, 16), "station": (19, 13), "ward_office": (6, 15), "metropolitan_office": (17, 27)},
+            site.place_town_buildings(town, [(13, 21), (43, 12), (14, 10)]),
+            {"city_office": (17, 30), "station": (29, 19), "ward_office": (17, 30), "metropolitan_office": (17, 30)},
         )
         for milestone in growth["milestones"]:
             self.assertIn(milestone["sprite"], town["building_catalog"])

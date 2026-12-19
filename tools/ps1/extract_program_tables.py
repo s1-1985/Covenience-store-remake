@@ -57,6 +57,9 @@ BUILDING_TYPES = {
     "pool_building": 40, "event_hall_building": 41, "fast_food_a": 46, "fast_food_b": 47,
     "ramen_shop": 48, "soba_shop": 49, "izakaya_a": 50, "izakaya_b": 51, "izakaya_c": 52,
     "bookstore": 53, "toy_store": 54, "clothing_store": 55, "electronics_store": 56,
+    # Task #139: the program town's buildings this project had no guide entry for.
+    "pachinko_parlor": 24, "company_large_b": 29, "house_small_d": 33, "bathhouse": 37,
+    "family_restaurant": 42, "family_restaurant_a": 43, "family_restaurant_b": 44, "restaurant": 45,
 }
 SEASONS = {0: "", 1: "summer", 2: "winter"}
 
