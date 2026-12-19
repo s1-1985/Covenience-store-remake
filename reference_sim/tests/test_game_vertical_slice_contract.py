@@ -3482,9 +3482,16 @@ class GameVerticalSliceContractTests(unittest.TestCase):
         press = tables["town_press"]
         self.assertEqual((press["chance_one_in"], press["min_town_heads"], press["min_stores"]), (16384, 10000, 5))
         self.assertEqual(press["prize_yen_per_store"], 10_000_000)
-        self.assertIn("REMAKE_BALANCED_DEFAULT: a rival store's 評価 stays at the new-store figure", tables["evidence_note"])
-        self.assertIn("# its guide figure; REMAKE_BALANCED_DEFAULT: a rival's 評価 stays at the", simulation)
-        self.assertIn("REMAKE_BALANCED_DEFAULT: a rival's 評価 stays at the new-store figure; its 清掃 is the guide's", smoke)
+        self.assertIn("評価 and 人気 now move like the player's", tables["evidence_note"])
+        self.assertIn("# 評価, 人気 and 清掃 are its own (task #140, _evaluate_rival_rating). ---", simulation)
+        # Task #140: the rival stores' monthly ★ check and daily 人気.
+        self.assertIn("REMAKE_BALANCED_DEFAULT: its month's sales are this project's rival takings", tables["evidence_note"])
+        rival_rating = simulation.split("func _rival_store_values(")[0].split("# Task #140: the monthly ★ check")[-1]
+        self.assertIn("REMAKE_BALANCED_DEFAULT: the month's sales are this", rival_rating)
+        self.assertIn("_evaluate_rival_rating(rival)", simulation)
+        self.assertIn("rival[\"popularity\"] = _store_rating.next_day_popularity(", simulation)
+        self.assertIn("a rival store with no sales loses 評価 at the month's check", smoke)
+        self.assertIn("a rival's contest figure is its own 評価; its staff's 清掃 is the guide's 30", smoke)
         self.assertIn("the contest winner gets 1000万円 per store in the town (5 stores: 5000万円)", smoke)
         self.assertIn('"town_press":', phone)
         # Task #135: robbery and fire (0x8003BF28, CONFIRMED_BINARY).

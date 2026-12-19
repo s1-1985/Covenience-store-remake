@@ -2267,6 +2267,11 @@ matches the project exactly; 123/143 visit rows match the program exactly (平�
   roads/railway/7x7 役場用地 (17,30), rivals at (43,12)/(14,10); heads total 2177 (guide: 2179). The guide p.11
   screenshot is not this town (best overlay matches 83 road/rail squares). Offices rise on the 役場用地.
   REMAKE_BALANCED_DEFAULT: the five ground tiles drawn as grass (41 as trees); missing building pictures borrowed.
+- #140 (decision 0210): the monthly ★ check and daily 人気 step run over every store (0x800281A0/0x80028E10;
+  the owner bit only gates the message), so each rival store now keeps its own 評価/人気 (start 10/20), judged on
+  its staff's 警備 (with 交番/消防署) and 清掃, its guide サービス (analogy), price and takings
+  (REMAKE_BALANCED_DEFAULT). Check: the program's 警備 on the program town gives the guide's rival 89 and 58; 清掃
+  gives the guide's 30. Over a year the start rivals sink to 評価/人気 5 (清掃 30 < 75 every month).
 
 The next large milestone is **turning the single scripted vertical slice into reusable gameplay**:
 

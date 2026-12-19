@@ -224,8 +224,8 @@ def build_block(config):
             "in the town) or the magazine's 人気のある / 清潔な / サービスの良い / 安い お店 (highest 人気, 清掃, "
             "サービス, 100 - 値段%; the cheap one only when someone sells under the list price), ties drawn "
             "at random; the magazine raises the winner's manager's 学歴 and one more figure by 2 (never past "
-            "100). The rival's 清掃 30 is the guide's figure for both its rival stores. REMAKE_BALANCED_DEFAULT: "
-            "a rival store's 評価 stays at the new-store figure (its monthly rating is not simulated). Task #135, "
+            "100). The rival's 清掃 30 is the guide's figure for both its rival stores (task #140: a rival store's "
+            "評価 and 人気 now move like the player's). Task #135, "
             "CONFIRMED_BINARY: robbery and fire (0x8003BF28, incidents), every 2 minutes for each of the "
             "player's stores whose 人気 is above its 警備, with 2000 or more visitors so far, last month's sales "
             "over 999999 yen, today's over 99999 yen, fixtures and goods worth over 99999 yen and a customer "
@@ -252,7 +252,15 @@ def build_block(config):
             "the rival company books the dearest advert it holds ten times the cost of, and pays for it on "
             "the advert's day and hour; a company (the player or the rival) holding over 15億円 gives "
             "everything above 10億円 to the town and each of its stores gains 5 評価 (donation). Where the "
-            "program raises 人気 for an advert is not read, so the rival's advert changes no figure."
+            "program raises 人気 for an advert is not read, so the rival's advert changes no figure. Task #140, "
+            "CONFIRMED_BINARY (0x800281A0, 0x80028E10): the monthly ★ check and the daily 人気 step run over "
+            "every store in the program's list, the owner bit only choosing whether the rank message shows, so "
+            "each rival store keeps its own 評価 (start 10) and 人気 (start 20), judged on its staff's 警備 "
+            "(with the 交番/消防署 near it) and 清掃, its サービス, price and month's sales, and the donation's "
+            "+5 reaches its stores. Analogy: its サービス is the guide's figure (staff alone give 14-15 against "
+            "the guide's 30-31, so the guide's includes fixtures; 清掃 from staff is the guide's 30). "
+            "REMAKE_BALANCED_DEFAULT: its month's sales are this project's rival takings (the allocated "
+            "customers' goods at the list price) and its price the rival_store table's 100%."
         ),
         "visit_rows": rows,
         "customer_mixes": mixes,

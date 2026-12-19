@@ -3872,8 +3872,8 @@ func _check_program_demand() -> bool:
     if not press_reload.load_state(JSON.parse_string(JSON.stringify(press.save_state()))) or press_reload._manager_academic() != press._manager_academic():
         _fail("what the magazines added to the manager survives a save and load")
         return false
-    if press._press_rival_value("contest", press._rival_stores[0]) != StoreRatingScript.NEW_STORE_RATING or press._press_rival_value("clean", press._rival_stores[0]) != 30:
-        _fail("REMAKE_BALANCED_DEFAULT: a rival's 評価 stays at the new-store figure; its 清掃 is the guide's")
+    if press._press_rival_value("contest", press._rival_stores[0]) != int(press._rival_stores[0]["rating"]) or press._press_rival_value("clean", press._rival_stores[0]) != 30:
+        _fail("a rival's contest figure is its own 評価; its staff's 清掃 is the guide's 30")
         return false
     press.internal_rating_value = StoreRatingScript.NEW_STORE_RATING + 5
     var cash_before: int = press.economy.cash_yen
@@ -4268,9 +4268,55 @@ func _check_rival_withdrawal() -> bool:
     advertiser.economy.cash_yen = 1_600_000_000
     var rating_start: int = advertiser.internal_rating_value
     advertiser._rival_cash_yen = 1_700_000_000
+    var rival_rating_start: int = int(advertiser._rival_stores[0]["rating"])
     advertiser._step_donations_month()
     if advertiser.economy.cash_yen != 1_000_000_000 or advertiser.internal_rating_value != mini(100, rating_start + 5) or advertiser.rival_cash_yen() != 1_000_000_000:
         _fail("over 15億円 everything above 10億円 goes to the town and each store gains 5 評価")
+        return false
+    if int(advertiser._rival_stores[0]["rating"]) != mini(100, rival_rating_start + 5):
+        _fail("the rival company's donation raises its stores' 評価 by 5 too")
+        return false
+    # Task #140: a rival store's 評価 and 人気 move like the player's
+    # (CONFIRMED_BINARY, 0x800281A0 / 0x80028E10).
+    var judged = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
+    if not judged.try_buy_store_site(Vector2i(19, 10), "small_top"):
+        _fail("the site next to the 2号店 must be buildable")
+        return false
+    var head_store: Dictionary = judged._rival_stores[judged._rival_index("rival-hq")]
+    if int(head_store["rating"]) != 10 or int(head_store["popularity"]) != 20 or int(head_store["size_index"]) != 1:
+        _fail("the 本店 starts at the town file's 評価 10, 人気 20 and size 1")
+        return false
+    var head_values: Dictionary = judged._rival_store_values(head_store)
+    if int(head_values["cleaning"]) != 30 or int(head_values["service"]) != 30:
+        _fail("the 本店's staff give the guide's 清掃 30; its サービス is the guide's 30")
+        return false
+    # The program's 警備 (staff + 交番/消防署 squares within 7) on the program's
+    # town gives the guide's printed figures for both rival stores.
+    var branch_store: Dictionary = judged._rival_stores[judged._rival_index("rival-02")]
+    if int(head_values["security"]) != 89 or int(judged._rival_store_values(branch_store)["security"]) != 58:
+        _fail("the rival stores' 警備 from their staff and the town's 交番/消防署 is the guide's 89 and 58")
+        return false
+    var expected: Dictionary = judged._store_rating.evaluate_monthly_rating_change(10, 0, head_values["service"], head_values["security"], head_values["cleaning"], 0)
+    head_store["month_sales_yen"] = 0
+    judged._evaluate_rival_rating(head_store)
+    if int(head_store["rating"]) != int(expected["next_internal_value"]) or int(head_store["rating"]) >= 10 or int(head_store["month_sales_yen"]) != 0:
+        _fail("a rival store with no sales loses 評価 at the month's check, like the player's store")
+        return false
+    head_store["day_sales_yen"] = 120_000
+    judged._close_rival_day()
+    if int(head_store["popularity"]) != judged._store_rating.next_day_popularity(20, int(head_store["rating"])) or int(head_store["month_sales_yen"]) != 120_000:
+        _fail("a rival store's 人気 moves by its ★ at the day's close, and its takings add up for the month")
+        return false
+    if int(judged._program_rival_profile(head_store)["popularity"]) != int(head_store["popularity"]) or judged._press_rival_value("contest", head_store) != int(head_store["rating"]):
+        _fail("the customers' choice and the contest read the rival store's own 人気 and 評価")
+        return false
+    var judged_reload = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
+    if not judged_reload.load_state(JSON.parse_string(JSON.stringify(judged.save_state()))):
+        _fail("a save with the rivals' 評価 must load")
+        return false
+    var head_loaded: Dictionary = judged_reload._rival_stores[judged_reload._rival_index("rival-hq")]
+    if int(head_loaded["rating"]) != int(head_store["rating"]) or int(head_loaded["popularity"]) != int(head_store["popularity"]) or int(head_loaded["month_sales_yen"]) != 120_000:
+        _fail("a rival store's 評価, 人気 and month's sales survive a save and load")
         return false
     var reloaded = VerticalSliceSimulationScript.new(GuideStartingStoreScript.apply(fresh))
     if not reloaded.load_state(JSON.parse_string(JSON.stringify(opener.save_state()))) or reloaded._rival_index(str(opened["id"])) < 0 or reloaded.rival_display_name(str(opened["id"])) != "ライバル3号店" or reloaded.rival_cash_yen() != 0:
