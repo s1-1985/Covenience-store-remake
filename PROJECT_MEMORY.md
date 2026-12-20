@@ -2293,6 +2293,11 @@ matches the project exactly; 123/143 visit rows match the program exactly (平�
   48% (39%), C classified only (screens/text/sound/SDK side, not read) 150 = 37% (35%). A+B: 63% of functions,
   65% of code. New: main's 8-state loop, 0x80023C20 builds the calendar/store list/store values each update,
   0x8001B0C8 creates a store record, the message queue (0x8003ECD8/0x8003EF44), save write/read layout.
+- Analysis only (same catalog, second pass): screens named from the MSG number they print (0x8004E494's 3rd
+  argument), e.g. the caught-shoplifter window (OK/つまみだす), rival investigate/buy-out window, advert scenes,
+  10-store / 5-star / bankruptcy / 都庁 scenes. 8月4日 is the festival scene; every 10000 visitors (0x800CD930)
+  the idol event sets every store's 人気 to 100. Gauge now A 66 (16%), B 267 (65%), C 77 (19%); A+B 81% of
+  functions, 88% of code.
 
 The next large milestone is **turning the single scripted vertical slice into reusable gameplay**:
 
